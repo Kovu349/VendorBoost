@@ -1,23 +1,38 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
+import PhotoEditor from "@/components/ui/PhotoEditor";
 import StepBar from "@/components/ui/StepBar";
 import TextField from "@/components/ui/TextField";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { supabase } from "@/lib/supabase";
 import { colors } from "@/lib/theme";
+import { ContactPreference } from "@/lib/whatsapp";
+import {
+  WORLD_COUNTRIES,
+  CountryCode,
+  CurrencyOption,
+  SUPPORTED_CURRENCIES,
+  getDialCode,
+  getCountry,
+  getCountryName,
+  getCurrencyInfo,
+  suggestCountry,
+} from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -43,10 +58,37 @@ function generateSlug(name: string): string {
 
 export default function BusinessSetupScreen() {
   const [businessName, setBusinessName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phoneLocal, setPhoneLocal] = useState("");
   const [category, setCategory] = useState("");
+  const [countryCode, setCountryCode] = useState<CountryCode>("NG");
+  const [countryModalVisible, setCountryModalVisible] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
+  const [currencyCode, setCurrencyCode] = useState<string>("NGN");
+  const [currencies, setCurrencies] = useState<CurrencyOption[]>(SUPPORTED_CURRENCIES);
+  const [currencyModalVisible, setCurrencyModalVisible] = useState(false);
+  const [currencySearch, setCurrencySearch] = useState("");
+  const [contactPreference, setContactPreference] = useState<ContactPreference>("whatsapp");
   const [logo, setLogo] = useState<string | null>(null);
+  const [logoToEdit, setLogoToEdit] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    async function initDefaults() {
+      const [suggested, currencyResult] = await Promise.all([
+        suggestCountry(null),
+        supabase
+          .from("currencies")
+          .select("code, name, symbol")
+          .eq("is_active", true)
+          .order("code"),
+      ]);
+      setCountryCode(suggested);
+      if (!currencyResult.error && currencyResult.data && currencyResult.data.length > 0) {
+        setCurrencies(currencyResult.data as CurrencyOption[]);
+      }
+    }
+    initDefaults();
+  }, []);
 
   async function finishSetup() {
     if (!businessName.trim()) {
@@ -54,8 +96,8 @@ export default function BusinessSetupScreen() {
       return;
     }
 
-    if (!phone.trim()) {
-      Alert.alert("Missing info", "Please enter your WhatsApp number.");
+    if (!phoneLocal.trim()) {
+      Alert.alert("Missing info", "Please enter your phone number.");
       return;
     }
 
@@ -111,11 +153,18 @@ export default function BusinessSetupScreen() {
 
     const slug = generateSlug(businessName.trim());
 
+    // Combine the selected country's dial code with the local digits
+    const dialCode = getDialCode(countryCode);
+    const fullPhone = dialCode ? `${dialCode}${phoneLocal.trim()}` : phoneLocal.trim();
+
     const { error } = await supabase.from("profiles").insert({
       user_id: user.id,
       business_name: businessName.trim(),
-      phone: phone.trim(),
+      phone: fullPhone,
       category: category.trim(),
+      country_code: countryCode,
+      currency_code: currencyCode,
+      contact_preference: contactPreference,
       logo_url: logoUrl,
       slug,
     });
@@ -139,7 +188,7 @@ export default function BusinessSetupScreen() {
   }
 
   async function pickLogo() {
-    Alert.alert("Store Logo", "Choose where to get your logo.", [
+    Alert.alert("Store Logo", "You'll crop and adjust it on the next screen. If your camera shows 'Use Photo', tap it to continue.", [
       { text: "Take Photo", onPress: openCamera },
       { text: "Choose from Gallery", onPress: openGallery },
       { text: "Cancel", style: "cancel" },
@@ -154,14 +203,14 @@ export default function BusinessSetupScreen() {
       return;
     }
 
+    // The picked photo opens in our own PhotoEditor (crop, zoom, rotate)
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      allowsEditing: true,
       quality: 1,
     });
 
     if (!result.canceled) {
-      setLogo(result.assets[0].uri);
+      setLogoToEdit(result.assets[0].uri);
     }
   }
 
@@ -175,12 +224,11 @@ export default function BusinessSetupScreen() {
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
-      allowsEditing: true,
       quality: 1,
     });
 
     if (!result.canceled) {
-      setLogo(result.assets[0].uri);
+      setLogoToEdit(result.assets[0].uri);
     }
   }
 
@@ -233,17 +281,216 @@ export default function BusinessSetupScreen() {
           ))}
         </View>
 
-        <TextField
-          label="WhatsApp number"
-          placeholder="+234 801 234 5678"
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-        />
-        <Text style={styles.hint}>Customers tap this to chat with you.</Text>
+        <Text style={styles.fieldLabel}>Phone Number</Text>
+        <View style={styles.phoneRow}>
+          <View style={styles.phonePrefixWrap}>
+            <Text style={styles.phoneCountryCode}>{countryCode}</Text>
+            <Text style={styles.phoneDialCode}>{getDialCode(countryCode)}</Text>
+          </View>
+          <TextInput
+            placeholder="801 234 5678"
+            placeholderTextColor={colors.textSecondary}
+            value={phoneLocal}
+            onChangeText={setPhoneLocal}
+            keyboardType="phone-pad"
+            style={styles.phoneInput}
+          />
+        </View>
+        <Text style={styles.fieldLabel}>Business Country</Text>
+        <Pressable
+          style={styles.countryChip}
+          onPress={() => setCountryModalVisible(true)}
+        >
+          <Text style={styles.countryChipText}>
+            {getCountry(countryCode).flag}  {getCountryName(countryCode)}
+          </Text>
+          <Feather name="chevron-down" size={16} color="#9CA3AF" />
+        </Pressable>
+        <Text style={styles.hint}>
+          {"This sets your store's country. It can be changed later."}
+        </Text>
+
+        <Text style={styles.fieldLabel}>Store Currency</Text>
+        <Pressable
+          style={styles.countryChip}
+          onPress={() => setCurrencyModalVisible(true)}
+        >
+          <Text style={styles.countryChipText}>
+            {`${getCurrencyInfo(currencyCode, currencies).symbol}  ${currencyCode} — ${getCurrencyInfo(currencyCode, currencies).name}`}
+          </Text>
+          <Feather name="chevron-down" size={16} color="#9CA3AF" />
+        </Pressable>
+        <Text style={styles.hint}>
+          {"Currency used for your product prices and orders."}
+        </Text>
+
+        <Text style={styles.fieldLabel}>Preferred Contact Method</Text>
+        <View style={styles.chipRow}>
+          {[
+            { value: "whatsapp" as ContactPreference, label: "WhatsApp" },
+            { value: "sms" as ContactPreference, label: "SMS / Text" },
+            { value: "call" as ContactPreference, label: "Phone Call" },
+            { value: "messenger" as ContactPreference, label: "Messenger" },
+            { value: "telegram" as ContactPreference, label: "Telegram" },
+            { value: "twitter" as ContactPreference, label: "Twitter/X" },
+            { value: "email" as ContactPreference, label: "Email" },
+          ].map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              selected={contactPreference === option.value}
+              onPress={() => setContactPreference(option.value)}
+            />
+          ))}
+        </View>
+        <Text style={styles.hint}>
+          {"How customers and orders reach you (WhatsApp, SMS, Call, Messenger, Telegram, Email)."}
+        </Text>
+
+        {/* Currency dropdown modal */}
+        <Modal
+          visible={currencyModalVisible}
+          transparent
+          onRequestClose={() => setCurrencyModalVisible(false)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setCurrencyModalVisible(false)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Select Currency</Text>
+                <Pressable
+                  style={styles.modalClose}
+                  onPress={() => setCurrencyModalVisible(false)}
+                >
+                  <Feather name="x" size={20} color="#6B7280" />
+                </Pressable>
+              </View>
+              <View style={styles.modalSearchWrap}>
+                <Feather name="search" size={16} color="#9CA3AF" />
+                <TextInput
+                  placeholder="Search currency (e.g. USD, Naira, Euro)"
+                  placeholderTextColor="#9CA3AF"
+                  value={currencySearch}
+                  onChangeText={setCurrencySearch}
+                  style={styles.modalSearchInput}
+                />
+              </View>
+              <ScrollView
+                style={styles.modalList}
+                contentContainerStyle={styles.modalListContent}
+              >
+                {currencies
+                  .filter((curr) => {
+                    const q = currencySearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      curr.code.toLowerCase().includes(q) ||
+                      curr.name.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((curr) => (
+                    <Pressable
+                      key={curr.code}
+                      style={[
+                        styles.modalRow,
+                        currencyCode === curr.code && styles.modalRowSelected,
+                      ]}
+                      onPress={() => {
+                        setCurrencyCode(curr.code);
+                        setCurrencyModalVisible(false);
+                        setCurrencySearch("");
+                      }}
+                    >
+                      <Text style={styles.currencySymbolBadge}>{curr.symbol}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.modalRowName}>{curr.code}</Text>
+                        <Text style={styles.currencySubName}>{curr.name}</Text>
+                      </View>
+                      {currencyCode === curr.code && (
+                        <Feather name="check" size={18} color="forestgreen" />
+                      )}
+                    </Pressable>
+                  ))}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Country dropdown modal */}
+        <Modal
+          visible={countryModalVisible}
+          transparent
+          onRequestClose={() => setCountryModalVisible(false)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setCountryModalVisible(false)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Select Country</Text>
+                <Pressable
+                  style={styles.modalClose}
+                  onPress={() => setCountryModalVisible(false)}
+                >
+                  <Feather name="x" size={20} color="#6B7280" />
+                </Pressable>
+              </View>
+              <View style={styles.modalSearchWrap}>
+                <Feather name="search" size={16} color="#9CA3AF" />
+                <TextInput
+                  placeholder="Search country..."
+                  placeholderTextColor="#9CA3AF"
+                  value={countrySearch}
+                  onChangeText={setCountrySearch}
+                  style={styles.modalSearchInput}
+                />
+              </View>
+              <ScrollView
+                style={styles.modalList}
+                contentContainerStyle={styles.modalListContent}
+              >
+                {WORLD_COUNTRIES.filter((c) =>
+                  c.name.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                ).map((country) => (
+                  <Pressable
+                    key={country.code}
+                    style={[
+                      styles.modalRow,
+                      countryCode === country.code && styles.modalRowSelected,
+                    ]}
+                    onPress={() => {
+                      setCountryCode(country.code);
+                      setCountryModalVisible(false);
+                      setCountrySearch("");
+                    }}
+                  >
+                    <Text style={styles.modalRowFlag}>{country.flag}</Text>
+                    <Text style={styles.modalRowName}>{country.name}</Text>
+                    {countryCode === country.code && (
+                      <Feather name="check" size={18} color="forestgreen" />
+                    )}
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
 
         <Button title="Create my store" onPress={finishSetup} loading={loading} />
       </ScrollView>
+
+      <PhotoEditor
+        kind="logo"
+        uri={logoToEdit}
+        onDone={(editedUri) => {
+          setLogo(editedUri);
+          setLogoToEdit(null);
+        }}
+        onCancel={() => setLogoToEdit(null)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -314,6 +561,171 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 18,
+  },
+
+  phoneRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    minHeight: 50,
+    backgroundColor: colors.surface,
+    marginBottom: 18,
+  },
+
+  phonePrefixWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingRight: 12,
+    marginRight: 12,
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+  },
+
+  phoneCountryCode: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.textSecondary,
+    letterSpacing: 0.4,
+  },
+
+  phoneDialCode: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: colors.neutralText,
+  },
+
+  phoneInput: {
+    flex: 1,
+    fontSize: 16,
+    color: colors.text,
+    paddingVertical: 12,
+  },
+
+  currencySymbolBadge: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: colors.primary,
+    width: 30,
+    textAlign: "center",
+    marginRight: 12,
+  },
+
+  currencySubName: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+
+  modalSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: "#F9FAFB",
+  },
+
+  modalSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+  },
+
+  countryChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#ddd",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: "#fff",
+    marginBottom: 18,
+  },
+
+  countryChipText: {
+    fontSize: 16,
+    color: "#374151",
+  },
+
+  // Country dropdown modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  modalSheet: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    width: "90%",
+    maxHeight: "75%",
+    overflow: "hidden",
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#111827",
+  },
+
+  modalClose: {
+    padding: 4,
+  },
+
+  modalList: {
+    maxHeight: 400,
+  },
+
+  modalListContent: {
+    paddingVertical: 8,
+  },
+
+  modalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+
+  modalRowSelected: {
+    backgroundColor: "#EAF7EA",
+  },
+
+  modalRowFlag: {
+    fontSize: 20,
+    marginRight: 12,
+    width: 30,
+    textAlign: "center",
+  },
+
+  modalRowName: {
+    fontSize: 16,
+    color: "#111827",
+    flex: 1,
   },
 
   hint: {

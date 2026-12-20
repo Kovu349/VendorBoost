@@ -1,12 +1,17 @@
 # VendorBoost AI Context
 
+> **Note (2026-12-17):** This file describes the product vision and intent,
+> refreshed against the current code. `AGENTS.md` is the technical reference
+> for architecture, data model, security and known issues - read it first when
+> you need verified implementation details.
+
 You are my AI software engineering assistant for VendorBoost.
 
 ## About the Project
 
 VendorBoost is a mobile app built with React Native, Expo Router, TypeScript, and Supabase.
 
-The goal is to help small vendors (starting with Nigeria) manage their business from their phone.
+The goal is to help small vendors manage their business from their phone. It started with Nigeria and now supports many countries and currencies.
 
 This is **NOT** a Shopify clone.
 
@@ -73,30 +78,38 @@ Every new feature should strengthen this workflow instead of making it more comp
 
 # Tech Stack
 
-* React Native
-* Expo SDK 54
+* React Native 0.88 / React 19
+* Expo SDK 58 (always confirm in package.json and read the matching docs)
 * Expo Router
-* TypeScript
-* Supabase
+* TypeScript (strict)
+* Supabase (Postgres, Auth, Storage, Realtime, Edge Functions)
 * React Hook Form
 
 ---
 
 # Current Database
 
+### profiles
+
+One row per vendor: business name, phone, category, country, currency, store slug, logo and contact preference.
+
 ### products
 
-Stores vendor inventory.
+Stores vendor inventory (price, stock, images, hidden flag).
 
 ### orders
 
-Stores customer orders.
+Stores customer orders. `user_id` is the **vendor**, not the customer.
 
 ### order_items
 
-Stores products belonging to each order.
+Stores products belonging to each order (quantity and price at sale time).
 
-Supabase Storage is used for product images.
+### currencies
+
+Supported currencies (code, name, symbol, active flag).
+
+Supabase Storage (bucket `product-images`) is used for product images and store logos.
 
 ---
 
@@ -112,7 +125,7 @@ Keep the UI:
 
 Primary brand color:
 
-* forestgreen
+* forest green `#1F7A1F` (defined in `lib/theme.ts`)
 
 Avoid overly complicated dashboards.
 
@@ -191,8 +204,14 @@ Frontend
 Backend
 
 * Supabase
-* PostgreSQL
+* PostgreSQL (with Row Level Security)
+* Supabase Auth
 * Supabase Storage
+* Supabase Realtime
+* Supabase Edge Functions (account deletion)
+* A PostgreSQL RPC function for placing storefront orders safely
+
+There is no separate API server. The app talks to Supabase directly. Order totals and stock are decided by the database, never by the phone.
 
 Avoid unnecessary abstractions or enterprise architecture until the project naturally grows.
 
@@ -202,6 +221,7 @@ Avoid unnecessary abstractions or enterprise architecture until the project natu
 
 Authentication
 
+* Welcome
 * Login
 * Sign Up
 
@@ -215,10 +235,15 @@ Main Tabs
 Additional Screens
 
 * Add Product
-* Business Setup
+* Edit Product
 * Product Details
-* Order Details
-* Edit Product (future)
+* Business Setup
+* Store Live (share the new store)
+* Edit Business Profile
+* Change Password
+* Public Storefront (`/store/[slug]`)
+
+There is no separate Order Details screen yet (orders are managed inside the Orders tab).
 
 ---
 
@@ -276,26 +301,23 @@ Stores uploaded product images.
 
 app/
 
-* (auth)
-* (tabs)
-* Home
-* Products
-* Orders
-* Profile
-* Business Setup
-* Add Product
+* (auth) - welcome, login, signup
+* (tabs) - Home, Products, Orders, Profile
+* store/ - public customer storefront
+* add-product, edit-product, product-details
+* business-setup, store-live, edit-business-profile, change-password
 
-components/
+components/ui/
 
-Reusable UI components.
+Reusable UI components (Button, Chip, TextField, StatusBadge, StepBar, SettingsRow, ProductsCard, ImageCarousel, PhotoEditor).
 
 lib/
 
-Supabase configuration
+Supabase client, auth context, route guard, theme, config, countries/currencies, WhatsApp helpers, error messages.
 
-Authentication
+supabase/
 
-Utilities
+SQL for the database (migrations, storefront access, order function) and the delete-account Edge Function.
 
 assets/
 
@@ -319,15 +341,20 @@ Prefer reusable components.
 
 Current reusable components
 
-* ProductCard
+* Button
+* Chip
+* TextField
+* StatusBadge
+* StepBar
 * SettingsRow
+* ProductsCard
+* ImageCarousel
+* PhotoEditor
 
-Future reusable components
+Possible future components
 
 * OrderCard
-* StatusBadge
 * EmptyState
-* PrimaryButton
 
 Only extract components that are genuinely reused.
 
@@ -349,7 +376,7 @@ Keep state local whenever possible.
 
 ## Styling Philosophy
 
-Use React Native StyleSheet.
+Use React Native StyleSheet. Shared colors, spacing and radius live in `lib/theme.ts` - prefer them over hardcoded values.
 
 Maintain consistent:
 
@@ -372,64 +399,83 @@ Authentication
 
 * Login
 * Signup
+* Logout
+* Change password
+* Delete account (Edge Function)
 
 Business Setup
 
-* Vendor onboarding
+* Vendor onboarding (business profile, country, currency, contact preference)
+* Store link + QR code
 
 Products
 
 * Add Product
-* Product images
-* Product storage
-* Product list
-* Product details
-
-Profile
-
-* Vendor profile
-* Settings screen
-
-Database
-
-* products
-* orders
-* order_items
-* Supabase Storage integration
-
----
-
-## 🚧 Currently Building
+* Edit Product
+* Delete Product
+* Multiple product images (with cover)
+* Photo editor (crop, zoom, rotate)
+* Hide product from store
+* Product search
+* Product list and details
 
 Customer Storefront
 
 * Public storefront
 * Shopping cart
 * Customer checkout
-* Order creation
-* WhatsApp sharing
-* QR code generation
+* Order creation (secure database function)
+* Multi-platform sharing
+
+Vendor Orders
+
+* Orders list with status tabs
+* Order status updates (Pending -> Confirmed -> Done -> Archived)
+* Contact customer
+* Realtime refresh
+
+Profile
+
+* Vendor profile
+* Edit business profile
+* Settings screen
+
+Database
+
+* profiles
+* products
+* orders
+* order_items
+* currencies
+* Supabase Storage integration
+* Row Level Security (policies are managed in the Supabase dashboard)
+
+---
+
+## 🚧 Currently Building
+
+Nothing is confirmed in progress. Check `AGENTS.md` and the git working tree for the latest state.
 
 ---
 
 ## 📋 Future Features
 
-Vendor Orders
+Orders
 
-* Orders list
-* Order details
-* Order status updates
+* Order details screen
+* Cancel / reject an order and restore stock
+
+Account
+
+* Forgot password / password reset
 
 Inventory
 
-* Low stock alerts
-* Search
-* Product editing
-* Product deletion
+* Low stock notifications
+* Export inventory
 
 Business
 
-* Export inventory
 * Sales history
 
 UX

@@ -1,22 +1,24 @@
 import Button from "@/components/ui/Button";
+import PhotoEditor from "@/components/ui/PhotoEditor";
 import TextField from "@/components/ui/TextField";
+import { getCurrencySymbol } from "@/lib/countries";
+import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { supabase } from "@/lib/supabase";
 import { colors, radius } from "@/lib/theme";
-import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
+    Alert,
+    Image,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    Text,
+    View,
 } from "react-native";
 
 import { File } from "expo-file-system";
@@ -40,20 +42,34 @@ export default function AddProductScreen() {
     },
   });
 
-  const [image, setImage] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
+  const [photoToEdit, setPhotoToEdit] = useState<string | null>(null);
+  const [currencyCode, setCurrencyCode] = useState("NGN");
   const [hidden, setHidden] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  async function uploadImage() {
-    if (!image) {
-      return null;
+  useEffect(() => {
+    async function loadCurrency() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase
+        .from("profiles")
+        .select("currency_code")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (data?.currency_code) {
+        setCurrencyCode(data.currency_code);
+      }
     }
+    loadCurrency();
+  }, []);
 
-    const file = new File(image);
-
+  async function uploadSingleImage(uri: string, index: number) {
+    const file = new File(uri);
     const arrayBuffer = await file.arrayBuffer();
-
-    const fileName = `${Date.now()}.jpg`;
+    const fileName = `${Date.now()}-${index}.jpg`;
 
     const { data, error } = await supabase.storage
       .from("product-images")
@@ -63,11 +79,28 @@ export default function AddProductScreen() {
 
     if (error) throw error;
 
-    const imageUrl = supabase.storage
+    return supabase.storage
       .from("product-images")
       .getPublicUrl(data.path).data.publicUrl;
+  }
 
-    return imageUrl;
+  async function uploadImages() {
+    const urls: string[] = [];
+    for (let i = 0; i < images.length; i++) {
+      urls.push(await uploadSingleImage(images[i], i));
+    }
+    return urls;
+  }
+
+  function removeImage(index: number) {
+    setImages((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function makeCover(index: number) {
+    setImages((prev) => {
+      const picked = prev[index];
+      return [picked, ...prev.filter((_, i) => i !== index)];
+    });
   }
 
   // addAnother = true  -> clear the form so the vendor can add the next product
@@ -90,9 +123,9 @@ export default function AddProductScreen() {
       return;
     }
 
-    let imageUrl: string | null;
+    let imageUrls: string[];
     try {
-      imageUrl = await uploadImage();
+      imageUrls = await uploadImages();
     } catch (error) {
       console.error("Product image upload failed:", error);
       Alert.alert(
@@ -112,7 +145,8 @@ export default function AddProductScreen() {
       price: Number(data.price),
       stock: Number(data.stock),
       description: data.description,
-      image_url: imageUrl,
+      image_url: imageUrls[0] ?? null,
+      image_urls: imageUrls,
       hidden: hidden,
     });
 
@@ -129,7 +163,7 @@ export default function AddProductScreen() {
 
     if (addAnother) {
       reset(); // empty the form fields
-      setImage(null);
+      setImages([]);
       setHidden(false);
       Alert.alert("Saved", "Product saved. Add the next one!");
     } else {
@@ -138,7 +172,7 @@ export default function AddProductScreen() {
   }
 
   async function selectImage() {
-    Alert.alert("Upload Product Image", "Choose where to get your image.", [
+    Alert.alert("Add Product Image", "Choose how you'd like to add your photo.", [
       {
         text: "Take Photo",
         onPress: openCamera,
@@ -168,9 +202,9 @@ export default function AddProductScreen() {
       return;
     }
 
+    // The picked photo opens in our own PhotoEditor (crop, zoom, rotate)
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      allowsEditing: true,
       quality: 1,
     });
 
@@ -178,7 +212,7 @@ export default function AddProductScreen() {
       return;
     }
 
-    setImage(result.assets[0].uri);
+    setPhotoToEdit(result.assets[0].uri);
   }
 
   async function openCamera() {
@@ -195,7 +229,6 @@ export default function AddProductScreen() {
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
-      allowsEditing: true,
       quality: 1,
     });
 
@@ -203,7 +236,7 @@ export default function AddProductScreen() {
       return;
     }
 
-    setImage(result.assets[0].uri);
+    setPhotoToEdit(result.assets[0].uri);
   }
 
   return (
@@ -223,17 +256,61 @@ export default function AddProductScreen() {
         </View>
 
         {/* Photo first: it's the fastest way to add a product */}
-        <Pressable style={styles.photoBox} onPress={selectImage}>
-          {image ? (
-            <Image source={{ uri: image }} style={styles.photoPreview} />
-          ) : (
-            <>
-              <Feather name="camera" size={32} color={colors.primaryPressed} />
-              <Text style={styles.photoTitle}>Take a photo</Text>
-              <Text style={styles.photoHint}>or choose from your gallery</Text>
-            </>
-          )}
-        </Pressable>
+        {images.length === 0 ? (
+          <Pressable style={styles.photoBox} onPress={selectImage}>
+            <Feather name="camera" size={32} color={colors.primaryPressed} />
+            <Text style={styles.photoTitle}>Take a photo</Text>
+            <Text style={styles.photoHint}>
+              Add as many as you want · First photo is the cover
+            </Text>
+          </Pressable>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.photoList}
+            style={styles.photoScroll}
+          >
+            {images.map((uri, index) => (
+              <View key={`${uri}-${index}`} style={styles.thumbWrap}>
+                <Pressable onPress={() => index > 0 && makeCover(index)}>
+                  <Image source={{ uri }} style={styles.thumbImage} />
+                </Pressable>
+                <Pressable
+                  style={styles.removePhotoBtn}
+                  onPress={() => removeImage(index)}
+                  hitSlop={8}
+                >
+                  <Feather name="x" size={14} color="white" />
+                </Pressable>
+                {index === 0 ? (
+                  <View style={styles.coverBadge}>
+                    <Text style={styles.coverBadgeText}>Cover</Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    style={styles.makeCoverBadge}
+                    onPress={() => makeCover(index)}
+                  >
+                    <Text style={styles.makeCoverText}>Set cover</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
+
+            <Pressable style={styles.addMoreTile} onPress={selectImage}>
+              <Feather name="plus" size={24} color={colors.primaryPressed} />
+              <Text style={styles.addMoreText}>Add photo</Text>
+            </Pressable>
+          </ScrollView>
+        )}
+
+        <View style={styles.photoTip}>
+          <Feather name="sun" size={16} color={colors.primary} />
+          <Text style={styles.photoTipText}>
+            Use natural light and a plain background
+          </Text>
+        </View>
 
         <Controller
           control={control}
@@ -255,7 +332,7 @@ export default function AddProductScreen() {
               name="price"
               render={({ field }) => (
                 <TextField
-                  label="Price (₦)"
+                  label={`Price (${getCurrencySymbol(currencyCode)})`}
                   placeholder="12000"
                   keyboardType="numeric"
                   value={field.value}
@@ -301,7 +378,7 @@ export default function AddProductScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.toggleTitle}>Hide from store</Text>
             <Text style={styles.toggleHint}>
-              Customers won't see this product
+              {"Customers won't see this product"}
             </Text>
           </View>
           <Switch
@@ -325,6 +402,15 @@ export default function AddProductScreen() {
           />
         </View>
       </ScrollView>
+
+      <PhotoEditor
+        uri={photoToEdit}
+        onDone={(editedUri) => {
+          setImages((prev) => [...prev, editedUri]);
+          setPhotoToEdit(null);
+        }}
+        onCancel={() => setPhotoToEdit(null)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -379,6 +465,92 @@ const styles = StyleSheet.create({
     height: "100%",
   },
 
+  photoScroll: {
+    marginBottom: 20,
+  },
+
+  photoList: {
+    gap: 10,
+    paddingRight: 4,
+  },
+
+  thumbWrap: {
+    width: 112,
+    height: 112,
+    borderRadius: radius.card,
+    overflow: "hidden",
+    backgroundColor: colors.divider,
+    position: "relative",
+  },
+
+  thumbImage: {
+    width: 112,
+    height: 112,
+  },
+
+  removePhotoBtn: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  coverBadge: {
+    position: "absolute",
+    bottom: 6,
+    left: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+
+  coverBadgeText: {
+    color: "white",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+
+  makeCoverBadge: {
+    position: "absolute",
+    bottom: 6,
+    left: 6,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+
+  makeCoverText: {
+    color: "white",
+    fontSize: 10,
+    fontWeight: "600",
+  },
+
+  addMoreTile: {
+    width: 112,
+    height: 112,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderStyle: "dashed",
+    borderRadius: radius.card,
+    backgroundColor: colors.primarySoft,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 4,
+  },
+
+  addMoreText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.primaryPressed,
+  },
+
   photoTitle: {
     fontSize: 15,
     fontWeight: "500",
@@ -390,6 +562,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
     marginTop: 2,
+  },
+
+  photoTip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: -8,
+    marginBottom: 20,
+  },
+
+  photoTipText: {
+    fontSize: 13,
+    color: colors.textSecondary,
   },
 
   row: {

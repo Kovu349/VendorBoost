@@ -13,9 +13,7 @@ import { Feather } from "@expo/vector-icons";
 import { Href, router, useFocusEffect } from "expo-router";
 
 import Button from "@/components/ui/Button";
-import Chip from "@/components/ui/Chip";
 import ProductsCard from "@/components/ui/ProductsCard";
-import { LOW_STOCK_LIMIT } from "@/lib/config";
 import { colors, radius } from "@/lib/theme";
 
 type Product = {
@@ -28,12 +26,10 @@ type Product = {
   hidden?: boolean;
 };
 
-type Filter = "all" | "low" | "soldout";
-
 export default function ProductsScreen() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [currencyCode, setCurrencyCode] = useState("NGN");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
 
   async function getProducts() {
     const {
@@ -42,17 +38,25 @@ export default function ProductsScreen() {
 
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from("products")
-      .select("*")
-      .eq("user_id", user.id);
+    const [productsResult, profileResult] = await Promise.all([
+      supabase.from("products").select("*").eq("user_id", user.id),
+      supabase
+        .from("profiles")
+        .select("currency_code")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
 
-    if (error) {
-      console.log("PRODUCT FETCH ERROR:", error);
+    if (productsResult.error) {
+      console.log("PRODUCT FETCH ERROR:", productsResult.error);
       return;
     }
 
-    setProducts(data || []);
+    if (profileResult.data?.currency_code) {
+      setCurrencyCode(profileResult.data.currency_code);
+    }
+
+    setProducts(productsResult.data || []);
   }
 
   // Refresh the list whenever the user returns to this tab
@@ -62,20 +66,9 @@ export default function ProductsScreen() {
     }, [])
   );
 
-  // Keep only the products that match the search text AND the selected chip
-  const shownProducts = products.filter((product) => {
-    const matchesSearch = product.name
-      .toLowerCase()
-      .includes(search.toLowerCase());
-
-    if (filter === "low") {
-      return matchesSearch && product.stock > 0 && product.stock <= LOW_STOCK_LIMIT;
-    }
-    if (filter === "soldout") {
-      return matchesSearch && product.stock === 0;
-    }
-    return matchesSearch;
-  });
+  const shownProducts = products.filter((product) =>
+    product.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <View style={styles.container}>
@@ -95,12 +88,6 @@ export default function ProductsScreen() {
         />
       </View>
 
-      <View style={styles.chipRow}>
-        <Chip label="All" selected={filter === "all"} onPress={() => setFilter("all")} />
-        <Chip label="Low stock" selected={filter === "low"} onPress={() => setFilter("low")} />
-        <Chip label="Sold out" selected={filter === "soldout"} onPress={() => setFilter("soldout")} />
-      </View>
-
       <FlatList
         data={shownProducts}
         keyExtractor={(item) => item.id}
@@ -115,7 +102,7 @@ export default function ProductsScreen() {
             <Text style={styles.emptyText}>
               {products.length === 0
                 ? "Products you add show up on your store link."
-                : "Try a different search or filter."}
+                : "Try a different search."}
             </Text>
           </View>
         }
@@ -129,6 +116,7 @@ export default function ProductsScreen() {
               stock={item.stock}
               image={item.image_url}
               hidden={item.hidden}
+              currencyCode={currencyCode}
             />
           </Pressable>
         )}
@@ -182,12 +170,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: colors.text,
-  },
-
-  chipRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 16,
   },
 
   emptyState: {

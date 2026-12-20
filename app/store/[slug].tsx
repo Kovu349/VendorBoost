@@ -1,14 +1,17 @@
 import Button from "@/components/ui/Button";
+import ImageCarousel from "@/components/ui/ImageCarousel";
 import StatusBadge from "@/components/ui/StatusBadge";
 import TextField from "@/components/ui/TextField";
-import { LOW_STOCK_LIMIT } from "@/lib/config";
+import { LOW_STOCK_LIMIT, STORE_BASE_URL } from "@/lib/config";
+import { formatPrice } from "@/lib/countries";
+import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { supabase } from "@/lib/supabase";
 import { colors, radius } from "@/lib/theme";
-import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
-import { whatsappLink } from "@/lib/whatsapp";
+import { callLink, ContactPreference, openContact } from "@/lib/whatsapp";
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useLocalSearchParams, router } from "expo-router";
+import { useAuth } from "@/lib/AuthProvider";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +23,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 
@@ -28,6 +32,8 @@ type VendorProfile = {
   category: string;
   phone?: string;
   logo_url?: string;
+  currency_code?: string;
+  contact_preference?: ContactPreference;
   user_id: string;
 };
 
@@ -38,19 +44,101 @@ type Product = {
   stock: number;
   description: string;
   image_url?: string;
+  image_urls?: string[];
 };
+
+type ProductQuantityInputProps = {
+  productName: string;
+  quantity: number;
+  maxQuantity: number;
+  onQuantityChange: (quantity: number) => void;
+};
+
+function ProductQuantityInput({
+  productName,
+  quantity,
+  maxQuantity,
+  onQuantityChange,
+}: ProductQuantityInputProps) {
+  const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
+  const quantityText =
+    quantityDraft ?? (quantity > 0 ? String(quantity) : "");
+
+  function commitQuantity() {
+    const enteredQuantity = Number(quantityText);
+    const nextQuantity = Number.isFinite(enteredQuantity)
+      ? Math.min(Math.max(0, Math.floor(enteredQuantity)), maxQuantity)
+      : 0;
+
+    setQuantityDraft(null);
+    onQuantityChange(nextQuantity);
+  }
+
+  return (
+    <TextInput
+      accessibilityLabel={`${productName} quantity`}
+      style={styles.qtyInput}
+      value={quantityText}
+      keyboardType="number-pad"
+      returnKeyType="done"
+      selectTextOnFocus
+      onChangeText={(text) => {
+        const digits = text.replace(/\D/g, "");
+        setQuantityDraft(digits);
+        if (digits) {
+          onQuantityChange(Number(digits));
+        }
+      }}
+      onBlur={commitQuantity}
+      onSubmitEditing={commitQuantity}
+    />
+  );
+}
+
+export async function metadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("business_name, logo_url")
+    .eq("slug", slug)
+    .maybeSingle();
+
+  return {
+    title: profile?.business_name
+      ? `${profile.business_name} on VendorBoost`
+      : "VendorBoost Store",
+    description: profile?.business_name
+      ? `Shop at ${profile.business_name} on VendorBoost`
+      : "Discover great products on VendorBoost",
+    openGraph: {
+      title: profile?.business_name || "VendorBoost Store",
+      description: profile?.business_name
+        ? `Shop at ${profile.business_name} on VendorBoost`
+        : "Discover great products on VendorBoost",
+      type: "website",
+      images: profile?.logo_url ? [{ url: profile.logo_url }] : [],
+    },
+  };
+}
 
 export default function StorefrontScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { session } = useAuth();
 
   const [vendor, setVendor] = useState<VendorProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedSlug, setLoadedSlug] = useState<string | null>(null);
+
+  // True when the logged-in vendor is viewing their own store (preview mode).
+  // In preview mode all cart actions are disabled so they can't order from themselves.
+  const isVendorPreview = !!vendor && !!session?.user && session.user.id === vendor.user_id;
 
   // ---- Cart ----
   // The cart is an object: { productId: quantity }
   // Example: { "abc-123": 2, "def-456": 1 }
   const [cart, setCart] = useState<Record<string, number>>({});
+  const cartRef = useRef(cart);
 
   // ---- Checkout state ----
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -63,69 +151,146 @@ export default function StorefrontScreen() {
   useEffect(() => {
     if (!slug) return;
 
-    async function loadStorefront() {
-      // 1. Find the vendor by slug (fetching their user id too, so we
-      //    don't need a second query)
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("business_name, category, phone, logo_url, user_id")
-        .eq("slug", slug)
-        .single();
+    let active = true;
+    let latestProductRequest = 0;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
 
-      if (profileError || !profile) {
-        console.log("STOREFRONT LOAD ERROR:", profileError);
-        setLoading(false);
-        return;
-      }
-
-      setVendor(profile);
-
-      // 2. Load the vendor's products (skip the ones they chose to hide)
-      const { data: productsData } = await supabase
+    async function loadProducts(userId: string) {
+      const requestId = ++latestProductRequest;
+      const { data, error } = await supabase
         .from("products")
-        .select("id, name, price, stock, description, image_url")
-        .eq("user_id", profile.user_id)
+        .select("id, name, price, stock, description, image_url, image_urls")
+        .eq("user_id", userId)
         .eq("hidden", false)
         .order("created_at", { ascending: false });
 
-      if (productsData) {
-        setProducts(productsData);
+      if (!active || requestId !== latestProductRequest) return;
+
+      if (error) {
+        console.error("STOREFRONT PRODUCTS LOAD ERROR:", error);
+      } else {
+        const latestProducts = data ?? [];
+        setProducts(latestProducts);
+
+        const productsById = new Map(
+          latestProducts.map((product) => [product.id, product])
+        );
+        const currentCart = cartRef.current;
+        const updatedCart: Record<string, number> = {};
+
+        Object.entries(currentCart).forEach(([productId, quantity]) => {
+          const product = productsById.get(productId);
+          if (product && product.stock > 0) {
+            updatedCart[productId] = Math.min(quantity, product.stock);
+          }
+        });
+
+        const cartChanged =
+          Object.keys(currentCart).length !== Object.keys(updatedCart).length ||
+          Object.entries(updatedCart).some(
+            ([productId, quantity]) => currentCart[productId] !== quantity
+          );
+        if (cartChanged) {
+          cartRef.current = updatedCart;
+          setCart(updatedCart);
+          if (Object.keys(updatedCart).length === 0) {
+            setCheckoutOpen(false);
+          }
+        }
       }
 
       setLoading(false);
     }
 
-    loadStorefront();
+    async function loadStorefront() {
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("business_name, category, phone, logo_url, currency_code, contact_preference, user_id")
+        .eq("slug", slug)
+        .single();
+
+      if (!active) return;
+
+      if (profileError || !profile) {
+        console.error("STOREFRONT LOAD ERROR:", profileError);
+        setVendor(null);
+        setProducts([]);
+        setLoadedSlug(slug);
+        setLoading(false);
+        return;
+      }
+
+      setVendor(profile);
+      setProducts([]);
+
+      channel = supabase
+        .channel(`store-${profile.user_id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "products",
+            filter: `user_id=eq.${profile.user_id}`,
+          },
+          () => {
+            void loadProducts(profile.user_id);
+          }
+        )
+        .subscribe((status, error) => {
+          if (status === "SUBSCRIBED") {
+            void loadProducts(profile.user_id);
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.error("STOREFRONT REALTIME SUBSCRIPTION ERROR:", error);
+          }
+        });
+
+      await loadProducts(profile.user_id);
+      if (active) {
+        setLoadedSlug(slug);
+        setLoading(false);
+      }
+    }
+
+    void loadStorefront();
+
+    return () => {
+      active = false;
+      if (channel) {
+        void supabase.removeChannel(channel).catch((error) => {
+          console.error("STOREFRONT REALTIME CLEANUP ERROR:", error);
+        });
+      }
+    };
   }, [slug]);
 
   // ---- Cart helpers ----
-  // Add one more of this product (but never more than what's in stock)
-  function addToCart(product: Product) {
-    const current = cart[product.id] || 0;
-    if (current >= product.stock) return;
+  function setProductQuantity(product: Product, quantity: number) {
+    const nextQuantity = Math.min(
+      product.stock,
+      Math.max(0, Math.floor(quantity))
+    );
 
-    setCart({ ...cart, [product.id]: current + 1 });
+    setCart((prevCart) => {
+      const updated = { ...prevCart };
+      if (nextQuantity === 0) {
+        delete updated[product.id];
+      } else {
+        updated[product.id] = nextQuantity;
+      }
+
+      cartRef.current = updated;
+      if (Object.keys(updated).length === 0) {
+        setCheckoutOpen(false);
+      }
+      return updated;
+    });
   }
 
-  // change is +1 or -1. When the quantity reaches 0 the product leaves the cart.
-  function changeQuantity(product: Product, change: number) {
-    const newQuantity = (cart[product.id] || 0) + change;
-
-    if (newQuantity > product.stock) return;
-
-    const updated = { ...cart };
-    if (newQuantity <= 0) {
-      delete updated[product.id];
-    } else {
-      updated[product.id] = newQuantity;
-    }
-
-    setCart(updated);
-
-    // Cart is empty now, so there's nothing left to check out
-    if (Object.keys(updated).length === 0) {
-      setCheckoutOpen(false);
-    }
+  function addToCart(product: Product) {
+    if (isVendorPreview) return;
+    if (cartRef.current[product.id]) return;
+    setProductQuantity(product, 1);
   }
 
   // Only the products that are in the cart
@@ -145,14 +310,21 @@ export default function StorefrontScreen() {
   );
 
   // ---- Contact the vendor ----
-  function chatOnWhatsApp(message = "") {
+  // Uses the vendor's preferred channel (WhatsApp, SMS, or Call).
+  // When preference is 'call', the Message button falls back to SMS so both Message & Call work.
+  function messageVendor(message = "") {
     if (!vendor?.phone) return;
-    Linking.openURL(whatsappLink(vendor.phone, message));
+    const channel: ContactPreference =
+      vendor.contact_preference === "sms" || vendor.contact_preference === "call"
+        ? "sms"
+        : "whatsapp";
+    const storeLink = slug ? `${STORE_BASE_URL}/store/${slug}` : "";
+    openContact(vendor.phone, channel, message, undefined, storeLink);
   }
 
   function callVendor() {
     if (!vendor?.phone) return;
-    Linking.openURL(`tel:${vendor.phone}`);
+    Linking.openURL(callLink(vendor.phone));
   }
 
   // ---- Orders ----
@@ -179,49 +351,36 @@ export default function StorefrontScreen() {
     setPlacing(true);
 
     try {
-      // We make the order's ID on the phone (a random UUID) so we can
-      // link the order_items to it right away — no extra round trip.
       const orderId = randomUUID();
-
-      // 1. Create the order. It belongs to the VENDOR (user_id).
-      const { error: orderError } = await supabase.from("orders").insert({
-        id: orderId,
-        user_id: vendor.user_id,
-        customer_name: customerName.trim(),
-        customer_phone: customerPhone.trim(),
-        notes: notes.trim(),
-        total: cartTotal,
-        status: "Pending",
-      });
-
-      if (orderError) throw orderError;
-
-      // 2. Add every product in the cart to the order (the "line items").
-      //    .map() turns each cart product into one row for the database.
       const items = cartProducts.map((product) => ({
-        order_id: orderId,
         product_id: product.id,
         quantity: cart[product.id],
-        price_at_sale: product.price,
       }));
+      const { error } = await supabase.rpc("place_storefront_order", {
+        p_order_id: orderId,
+        p_vendor_id: vendor.user_id,
+        p_customer_name: customerName.trim(),
+        p_customer_phone: customerPhone.trim(),
+        p_notes: notes.trim(),
+        p_items: items,
+      });
 
-      const { error: itemError } = await supabase
-        .from("order_items")
-        .insert(items);
+      if (error) throw error;
 
-      if (itemError) throw itemError;
-
-      // 3. Success! Empty the cart and show the thank-you screen.
+      cartRef.current = {};
       setCart({});
       setOrderPlaced(true);
     } catch (err) {
       console.error("Order placement failed:", err);
+      const errorCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? err.code
+          : null;
       Alert.alert(
         "Couldn't place your order",
-        getUserFriendlyErrorMessage(
-          err,
-          "Please check your connection and try again."
-        )
+        errorCode === "P0001"
+          ? "Stock changed while you were checking out. Refresh the store and try again."
+          : getUserFriendlyErrorMessage(err, "Please check your connection and try again.")
       );
     }
 
@@ -238,7 +397,7 @@ export default function StorefrontScreen() {
   }
 
   // Loading state
-  if (loading) {
+  if (loading || loadedSlug !== slug) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -260,7 +419,12 @@ export default function StorefrontScreen() {
   }
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, position: "relative" }}>
+      {isVendorPreview ? (
+        <Pressable style={styles.previewBackButton} onPress={() => router.back()}>
+          <Feather name="arrow-left" size={20} color={colors.primary} />
+        </Pressable>
+      ) : null}
       <ScrollView
         style={styles.container}
         contentContainerStyle={[
@@ -288,25 +452,91 @@ export default function StorefrontScreen() {
           ) : null}
         </View>
 
-        {/* Contact buttons (only if the vendor added a phone number) */}
+        {/* Store preview banner — shown when the vendor views their own store */}
+        {isVendorPreview ? (
+          <View style={styles.previewBanner}>
+            <Feather name="eye" size={16} color={colors.textSecondary} />
+            <Text style={styles.previewBannerText}>
+              Store preview — you&apos;re viewing your own store. Ordering is disabled.
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Contact button (only if the vendor added a phone number).
+         * Shows the vendor's preferred contact method: WhatsApp, SMS, Call, Messenger, Telegram, Email. */}
         {vendor.phone ? (
           <View style={styles.contactRow}>
-            <View style={{ flex: 1 }}>
-              <Button
-                title="Chat on WhatsApp"
-                icon="message-circle"
-                variant="secondary"
-                onPress={() => chatOnWhatsApp()}
-              />
-            </View>
-            <View style={{ width: 100 }}>
-              <Button
-                title="Call"
-                icon="phone"
-                variant="secondary"
-                onPress={callVendor}
-              />
-            </View>
+            {vendor.contact_preference === "sms" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Send SMS"
+                  icon="message-circle"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            ) : vendor.contact_preference === "call" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Call"
+                  icon="phone"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={callVendor}
+                />
+              </View>
+            ) : vendor.contact_preference === "messenger" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Message on Messenger"
+                  icon="send"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            ) : vendor.contact_preference === "telegram" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Message on Telegram"
+                  icon="mail"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            ) : vendor.contact_preference === "twitter" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Tweet"
+                  icon="twitter"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            ) : vendor.contact_preference === "email" ? (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Email"
+                  icon="mail"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            ) : (
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Message on WhatsApp"
+                  icon="message-circle"
+                  variant="secondary"
+                  disabled={isVendorPreview}
+                  onPress={() => messageVendor()}
+                />
+              </View>
+            )}
           </View>
         ) : null}
 
@@ -324,20 +554,21 @@ export default function StorefrontScreen() {
               const soldOut = product.stock === 0;
               const lowStock = !soldOut && product.stock <= LOW_STOCK_LIMIT;
               const inCart = cart[product.id] || 0;
+              const productImages =
+                product.image_urls && product.image_urls.length > 0
+                  ? product.image_urls
+                  : product.image_url
+                    ? [product.image_url]
+                    : [];
 
               return (
                 <View key={product.id} style={styles.productCard}>
-                  {/* Product image */}
-                  <View style={styles.productImageContainer}>
-                    {product.image_url ? (
-                      <Image
-                        source={{ uri: product.image_url }}
-                        style={[styles.productImage, soldOut && styles.dimmed]}
-                      />
-                    ) : (
-                      <Feather name="image" size={28} color={colors.inputBorder} />
-                    )}
-                  </View>
+                  {/* Product image carousel (cover first, auto-scrolls & swipeable) */}
+                  <ImageCarousel
+                    images={productImages}
+                    height={110}
+                    dimmed={soldOut}
+                  />
 
                   {/* Product info */}
                   <View style={styles.productInfo}>
@@ -349,32 +580,57 @@ export default function StorefrontScreen() {
                     </Text>
 
                     <Text style={[styles.productPrice, soldOut && styles.grayText]}>
-                      ₦{product.price.toLocaleString()}
+                      {formatPrice(product.price, vendor.currency_code)}
                     </Text>
 
-                    {soldOut ? <StatusBadge label="Sold out" /> : null}
-
-                    {lowStock ? (
-                      <Text style={styles.lowStockText}>
-                        Only {product.stock} left
-                      </Text>
-                    ) : null}
+                    <View style={styles.stockBadgeContainer}>
+                      <StatusBadge
+                        label={
+                          soldOut
+                            ? "Sold out"
+                            : lowStock
+                              ? "Low stock"
+                              : `${product.stock} in stock`
+                        }
+                        tone={
+                          soldOut ? "danger" : lowStock ? "warning" : "success"
+                        }
+                      />
+                    </View>
 
                     <View style={{ marginTop: 10 }}>
                       {soldOut ? (
                         <Button
-                          title="Ask on WhatsApp"
+                          title="Message seller"
                           variant="secondary"
+                          disabled={isVendorPreview}
                           onPress={() =>
-                            chatOnWhatsApp(
+                            messageVendor(
                               `Hi, is ${product.name} coming back in stock?`
                             )
                           }
                         />
+                      ) : inCart > 0 ? (
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            title={cart[product.id] === 1 ? "Remove" : "− One"}
+                            variant="secondary"
+                            disabled={isVendorPreview}
+                            onPress={() => {
+                              const nextQty = cart[product.id] - 1;
+                              if (nextQty <= 0) {
+                                setProductQuantity(product, 0);
+                              } else {
+                                setProductQuantity(product, nextQty);
+                              }
+                            }}
+                          />
+                        </View>
                       ) : (
                         <Button
-                          title={inCart > 0 ? `Added (${inCart})` : "Add"}
-                          variant={inCart > 0 ? "primary" : "secondary"}
+                          title="Add"
+                          variant="secondary"
+                          disabled={isVendorPreview}
                           onPress={() => addToCart(product)}
                         />
                       )}
@@ -400,7 +656,9 @@ export default function StorefrontScreen() {
             <Text style={styles.cartCount}>
               {itemCount} {itemCount === 1 ? "item" : "items"}
             </Text>
-            <Text style={styles.cartTotal}>₦{cartTotal.toLocaleString()}</Text>
+            <Text style={styles.cartTotal}>
+              {formatPrice(cartTotal, vendor.currency_code)}
+            </Text>
           </View>
           <View style={{ width: 170 }}>
             <Button title="Review order" onPress={openCheckout} />
@@ -438,30 +696,28 @@ export default function StorefrontScreen() {
               >
                 <Text style={styles.modalTitle}>Your order</Text>
 
-                {/* Items in the cart, with + and - buttons */}
                 {cartProducts.map((product) => (
                   <View key={product.id} style={styles.cartRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.cartItemName}>{product.name}</Text>
                       <Text style={styles.cartItemPrice}>
-                        ₦{(product.price * cart[product.id]).toLocaleString()}
+                        {formatPrice(
+                          product.price * cart[product.id],
+                          vendor.currency_code
+                        )}
                       </Text>
                     </View>
 
-                    <View style={styles.qtyRow}>
-                      <Pressable
-                        style={styles.qtyButton}
-                        onPress={() => changeQuantity(product, -1)}
-                      >
-                        <Feather name="minus" size={18} color={colors.primary} />
-                      </Pressable>
-                      <Text style={styles.qtyNumber}>{cart[product.id]}</Text>
-                      <Pressable
-                        style={styles.qtyButton}
-                        onPress={() => changeQuantity(product, 1)}
-                      >
-                        <Feather name="plus" size={18} color={colors.primary} />
-                      </Pressable>
+                    <View style={styles.quantityField}>
+                      <Text style={styles.quantityLabel}>Quantity</Text>
+                      <ProductQuantityInput
+                        productName={product.name}
+                        quantity={cart[product.id]}
+                        maxQuantity={product.stock}
+                        onQuantityChange={(quantity) =>
+                          setProductQuantity(product, quantity)
+                        }
+                      />
                     </View>
                   </View>
                 ))}
@@ -492,7 +748,7 @@ export default function StorefrontScreen() {
                 </View>
 
                 <Text style={styles.totalText}>
-                  Total: ₦{cartTotal.toLocaleString()}
+                  Total: {formatPrice(cartTotal, vendor.currency_code)}
                 </Text>
 
                 <Button
@@ -598,6 +854,30 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
 
+  // Store preview banner (vendor viewing their own store)
+  previewBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFF3CD",
+    borderRadius: radius.card,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  previewBackButton: {
+    position: "absolute",
+    top: Platform.OS === "web" ? 40 : 50,
+    left: 12,
+    zIndex: 100,
+    elevation: 10,
+  },
+  previewBannerText: {
+    fontSize: 13,
+    color: "#856404",
+    flex: 1,
+  },
+
   // Section heading
   sectionTitle: {
     fontSize: 18,
@@ -661,14 +941,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
 
-  grayText: {
-    color: colors.textSecondary,
+  stockBadgeContainer: {
+    marginBottom: 6,
   },
 
-  lowStockText: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: colors.warningText,
+  grayText: {
+    color: colors.textSecondary,
   },
 
   // Empty state
@@ -769,27 +1047,28 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  qtyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-
-  qtyButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+  qtyInput: {
+    width: 80,
+    height: 38,
+    paddingHorizontal: 8,
     borderWidth: 1,
     borderColor: colors.inputBorder,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: colors.background,
+    borderRadius: 8,
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: "600",
+    textAlign: "center",
   },
 
-  qtyNumber: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: colors.text,
+  quantityField: {
+    alignItems: "center",
+    marginLeft: 12,
+  },
+
+  quantityLabel: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: 4,
   },
 
   totalText: {

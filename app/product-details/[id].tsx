@@ -1,22 +1,22 @@
 import Button from "@/components/ui/Button";
+import ImageCarousel from "@/components/ui/ImageCarousel";
 import StatusBadge from "@/components/ui/StatusBadge";
-import { LOW_STOCK_LIMIT } from "@/lib/config";
+import { LOW_STOCK_LIMIT, STORE_BASE_URL } from "@/lib/config";
+import { formatPrice } from "@/lib/countries";
 import { supabase } from "@/lib/supabase";
 import { colors, radius } from "@/lib/theme";
-import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { Feather } from "@expo/vector-icons";
 import { Href, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  View,
+    ActivityIndicator,
+    Alert,
+    Pressable,
+    ScrollView,
+    Share,
+    StyleSheet,
+    Text,
+    View,
 } from "react-native";
 
 type Product = {
@@ -26,6 +26,7 @@ type Product = {
   stock: number;
   description: string;
   image_url?: string;
+  image_urls?: string[];
   hidden?: boolean;
   created_at: string;
 };
@@ -35,23 +36,35 @@ export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [currencyCode, setCurrencyCode] = useState("NGN");
   const [loading, setLoading] = useState(true);
 
   // Fetch this product from Supabase when the screen opens or returns from edit
   useFocusEffect(
     useCallback(() => {
       async function fetchProduct() {
-        const { data, error } = await supabase
-          .from("products")
-          .select("*")
-          .eq("id", id)
-          .single();
+        const [productResult, userResult] = await Promise.all([
+          supabase.from("products").select("*").eq("id", id).single(),
+          supabase.auth.getUser(),
+        ]);
 
+        const { data, error } = productResult;
         if (error) {
           console.log("PRODUCT FETCH ERROR:", error);
           Alert.alert("Error", "Could not load this product.");
           router.back();
           return;
+        }
+
+        if (userResult.data.user) {
+          const { data: profile } = await supabase
+            .from("profiles")
+            .select("currency_code")
+            .eq("user_id", userResult.data.user.id)
+            .maybeSingle();
+          if (profile?.currency_code) {
+            setCurrencyCode(profile.currency_code);
+          }
         }
 
         setProduct(data);
@@ -78,9 +91,26 @@ export default function ProductDetailsScreen() {
   async function shareProduct() {
     if (!product) return;
 
+    // Look up the vendor's store slug so WhatsApp/iMessage can generate a
+    // rich link preview from the store page (which has OG tags).
+    let storePageUrl = STORE_BASE_URL;
+    try {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("slug")
+        .eq("user_id", (product as any).user_id)
+        .maybeSingle();
+      if (profile?.slug) {
+        storePageUrl = `${STORE_BASE_URL}/store/${profile.slug}`;
+      }
+    } catch {
+      // Ignore errors — fall back to base URL
+    }
+
     try {
       await Share.share({
-        message: `Check out my product:\n\n${product.name}\n\nPrice: ₦${product.price.toLocaleString()}\n\nAvailable Stock: ${product.stock}`,
+        message: `Check out my product:\n\n${product.name}\n\nPrice: ${formatPrice(product.price, currencyCode)}\n\nAvailable Stock: ${product.stock}\n\n${storePageUrl}`,
+        url: storePageUrl,
       });
     } catch (error) {
       console.log("SHARE ERROR:", error);
@@ -104,18 +134,30 @@ export default function ProductDetailsScreen() {
   }
 
   async function deleteProduct() {
-    const { error } = await supabase.from("products").delete().eq("id", id);
+    // Orders keep a reference to each product they contained.
+    // We have to remove those references first, otherwise the database
+    // won't allow us to delete the product itself.
+    const { error: itemsError } = await supabase
+      .from("order_items")
+      .delete()
+      .eq("product_id", id);
 
-    if (error) {
-      console.error("Product deletion failed:", error);
+    if (itemsError) {
       Alert.alert(
-        "Couldn't delete this product",
-        getUserFriendlyErrorMessage(error, "Please try again.")
+        "Delete failed",
+        `Couldn't remove order history for this product.\n\n${itemsError.message}`
       );
       return;
     }
 
-    router.dismissTo("/(tabs)/products");
+    const { error } = await supabase.from("products").delete().eq("id", id);
+
+    if (error) {
+      Alert.alert("Delete failed", error.message);
+      return;
+    }
+
+    router.back();
   }
 
   if (loading) {
@@ -156,23 +198,28 @@ export default function ProductDetailsScreen() {
         <Text style={styles.headerTitle}>Product details</Text>
       </View>
 
-      {/* Large product image at the top */}
+      {/* Product images (cover first, auto-scrolls & swipeable) */}
       <View style={styles.imageContainer}>
-        {product.image_url ? (
-          <Image source={{ uri: product.image_url }} style={styles.image} />
-        ) : (
-          <View style={styles.imagePlaceholder}>
-            <Feather name="image" size={40} color={colors.textSecondary} />
-            <Text style={styles.placeholderText}>No image available</Text>
-          </View>
-        )}
+        <ImageCarousel
+          images={
+            product.image_urls && product.image_urls.length > 0
+              ? product.image_urls
+              : product.image_url
+                ? [product.image_url]
+                : []
+          }
+          height={260}
+          emptyIconSize={40}
+        />
       </View>
 
       {/* Product information card */}
       <View style={styles.infoCard}>
         <Text style={styles.productName}>{product.name}</Text>
 
-        <Text style={styles.price}>₦{product.price.toLocaleString()}</Text>
+        <Text style={styles.price}>
+          {formatPrice(product.price, currencyCode)}
+        </Text>
 
         <View style={styles.badgeRow}>
           <StatusBadge label={stockLabel} tone={stockTone} />

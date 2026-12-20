@@ -1,22 +1,20 @@
 import SettingsRow from "@/components/ui/SettingsRow";
-import { supabase } from "@/lib/supabase";
-import { STORE_BASE_URL } from "@/lib/config";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
+import { supabase } from "@/lib/supabase";
+import { getCountry } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Animated,
-  Dimensions,
   Image,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  View,
+  View
 } from "react-native";
 
 type BusinessProfile = {
@@ -24,20 +22,20 @@ type BusinessProfile = {
   phone: string;
   category: string;
   logo_url?: string;
+  country_code?: string;
 };
-
-const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export default function ProfileScreen() {
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  const [slug, setSlug] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
-  const [qrVisible, setQrVisible] = useState(false);
-  const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
+  const [supportEmailVisible, setSupportEmailVisible] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
+      // Reset to loading so stale data doesn't show while we fetch
+      setLoading(true);
+
       async function loadProfile() {
         const {
           data: { user },
@@ -50,7 +48,7 @@ export default function ProfileScreen() {
 
         const { data, error } = await supabase
           .from("profiles")
-          .select("business_name, phone, category, logo_url, slug")
+          .select("business_name, phone, category, logo_url, country_code")
           .eq("user_id", user.id)
           .maybeSingle();
 
@@ -64,8 +62,8 @@ export default function ProfileScreen() {
             )
           );
         } else {
+          console.log("Profile loaded, logo_url =", data?.logo_url);
           setProfile(data);
-          setSlug(data?.slug ?? null);
         }
 
         setLoading(false);
@@ -74,30 +72,6 @@ export default function ProfileScreen() {
       loadProfile();
     }, [])
   );
-
-  function openQrCode() {
-    if (!slug) {
-      Alert.alert("No store yet", "Finish setting up your business first.");
-      return;
-    }
-    setQrVisible(true);
-    Animated.spring(slideAnim, {
-      toValue: 0,
-      useNativeDriver: true,
-      damping: 20,
-      stiffness: 200,
-    }).start();
-  }
-
-  function closeQrCode() {
-    Animated.timing(slideAnim, {
-      toValue: SCREEN_HEIGHT,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => {
-      setQrVisible(false);
-    });
-  }
 
   function openEditProfile() {
     router.push("/edit-business-profile");
@@ -173,9 +147,6 @@ export default function ProfileScreen() {
     }
   }
 
-  const storeUrl = slug ? `${STORE_BASE_URL}/store/${slug}` : "";
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(storeUrl)}`;
-
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -218,24 +189,27 @@ export default function ProfileScreen() {
             <Text style={styles.metaText}>{profile.phone}</Text>
           ) : null}
 
+          {profile?.country_code ? (
+            <Text style={styles.metaText}>
+              {getCountry(profile.country_code).flag}
+              {getCountry(profile.country_code).name}
+            </Text>
+          ) : null}
+
           <Pressable style={styles.editProfileButton} onPress={openEditProfile}>
             <Text style={styles.editProfileText}>Edit Business Profile</Text>
           </Pressable>
         </View>
 
-        {/* Store management */}
-        <Text style={styles.sectionLabel}>STORE MANAGEMENT</Text>
-        <View style={styles.card}>
-          <SettingsRow
-            icon="maximize"
-            label="QR Code"
-            onPress={openQrCode}
-          />
-        </View>
-
         {/* Account */}
         <Text style={styles.sectionLabel}>ACCOUNT</Text>
         <View style={styles.card}>
+          <SettingsRow
+            icon="mail"
+            label="Email me"
+            onPress={() => setSupportEmailVisible(true)}
+          />
+          <View style={styles.divider} />
           <SettingsRow
             icon="lock"
             label="Change Password"
@@ -253,45 +227,28 @@ export default function ProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* QR Code Modal */}
       <Modal
-        visible={qrVisible}
+        visible={supportEmailVisible}
         transparent
         animationType="fade"
-        onRequestClose={closeQrCode}
+        onRequestClose={() => setSupportEmailVisible(false)}
       >
-        <Pressable style={styles.qrOverlay} onPress={closeQrCode}>
-          <Animated.View
-            style={[
-              styles.qrSheet,
-              { transform: [{ translateY: slideAnim }] },
-            ]}
-          >
-            <Pressable onPress={() => {}}>
-              <View style={styles.qrHandle} />
-              <Text style={styles.qrTitle}>Store QR Code</Text>
-
-              <View style={styles.qrImageContainer}>
-                <Image
-                  source={{ uri: qrCodeUrl }}
-                  style={styles.qrImage}
-                  resizeMode="contain"
-                />
-              </View>
-
-              <Text style={styles.qrMessage}>
-                Ask customers to scan this QR code to view your products!
-              </Text>
-
-              <Text style={styles.qrUrl} numberOfLines={1}>
-                {storeUrl}
-              </Text>
-
-              <Pressable style={styles.qrCloseButton} onPress={closeQrCode}>
-                <Text style={styles.qrCloseText}>Close</Text>
-              </Pressable>
+        <Pressable
+          style={styles.supportOverlay}
+          onPress={() => setSupportEmailVisible(false)}
+        >
+          <Pressable style={styles.supportModal} onPress={() => {}}>
+            <Text style={styles.supportTitle}>Contact VendorBoost</Text>
+            <Text style={styles.supportEmailText}>
+              vendorboost.app@gmail.com
+            </Text>
+            <Pressable
+              style={styles.supportCloseButton}
+              onPress={() => setSupportEmailVisible(false)}
+            >
+              <Text style={styles.supportCloseText}>Close</Text>
             </Pressable>
-          </Animated.View>
+          </Pressable>
         </Pressable>
       </Modal>
     </View>
@@ -413,83 +370,44 @@ const styles = StyleSheet.create({
     marginLeft: 64,
   },
 
-  // QR Code Modal styles
-  qrOverlay: {
+  supportOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "flex-end",
+    backgroundColor: "rgba(0, 0, 0, 0.45)",
+    justifyContent: "center",
+    paddingHorizontal: 28,
   },
 
-  qrSheet: {
+  supportModal: {
     backgroundColor: "white",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 32,
-    paddingBottom: 40,
-    paddingTop: 12,
+    borderRadius: 16,
+    padding: 24,
     alignItems: "center",
   },
 
-  qrHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#D1D5DB",
-    alignSelf: "center",
-    marginBottom: 20,
-  },
-
-  qrTitle: {
-    fontSize: 20,
+  supportTitle: {
+    fontSize: 18,
     fontWeight: "700",
     color: "#111827",
-    marginBottom: 24,
+    marginBottom: 10,
   },
 
-  qrImageContainer: {
-    width: 220,
-    height: 220,
-    borderRadius: 16,
-    backgroundColor: "white",
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 4,
+  supportEmailText: {
+    fontSize: 15,
+    color: "#4B5563",
+    textAlign: "center",
     marginBottom: 20,
   },
 
-  qrImage: {
-    width: 200,
-    height: 200,
-  },
-
-  qrMessage: {
-    fontSize: 15,
-    color: "#6B7280",
-    textAlign: "center",
-    marginBottom: 12,
-    lineHeight: 22,
-  },
-
-  qrUrl: {
-    fontSize: 13,
-    color: "#9CA3AF",
-    textAlign: "center",
-    marginBottom: 24,
-  },
-
-  qrCloseButton: {
+  supportCloseButton: {
     backgroundColor: "forestgreen",
-    paddingVertical: 14,
-    paddingHorizontal: 48,
-    borderRadius: 12,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 28,
   },
 
-  qrCloseText: {
+  supportCloseText: {
     color: "#fff",
     fontWeight: "600",
-    fontSize: 16,
+    fontSize: 14,
   },
 });

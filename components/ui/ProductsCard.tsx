@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { LOW_STOCK_LIMIT } from "../../lib/config";
+import { formatPrice } from "../../lib/countries";
 import { colors, radius } from "../../lib/theme";
 import StatusBadge from "./StatusBadge";
 
@@ -10,6 +11,7 @@ type ProductCardProps = {
   stock: number;
   image?: string;
   hidden?: boolean;
+  currencyCode?: string;
 };
 
 export default function ProductCard({
@@ -18,6 +20,7 @@ export default function ProductCard({
   stock,
   image,
   hidden = false,
+  currencyCode = "NGN",
 }: ProductCardProps) {
   // Decide which stock badge to show
   let stockLabel = `${stock} in stock`;
@@ -47,7 +50,7 @@ export default function ProductCard({
         <Text style={styles.name} numberOfLines={1}>
           {name}
         </Text>
-        <Text style={styles.price}>₦{price.toLocaleString()}</Text>
+        <Text style={styles.price}>{formatPrice(price, currencyCode)}</Text>
       </View>
 
       {/* Badges */}

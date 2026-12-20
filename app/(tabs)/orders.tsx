@@ -1,21 +1,22 @@
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import StatusBadge from "@/components/ui/StatusBadge";
+import { formatPrice, getDialCode } from "@/lib/countries";
+import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { supabase } from "@/lib/supabase";
 import { colors, radius } from "@/lib/theme";
-import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
-import { whatsappLink } from "@/lib/whatsapp";
+import { ContactPreference, openContact } from "@/lib/whatsapp";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Linking,
-  StyleSheet,
-  Text,
-  View,
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
 } from "react-native";
 
 type OrderItem = {
@@ -30,65 +31,153 @@ type Order = {
   customer_phone: string;
   status: string;
   total: number;
+  currency_code?: string;
   notes: string | null;
   created_at: string;
   order_items: OrderItem[];
 };
 
 // An order moves through three steps: Pending -> Confirmed -> Done.
-// The tab names shown to the vendor are on the left.
+// Vendors can also archive Done orders to clear their view without losing history.
 const tabs = [
   { label: "New", status: "Pending" },
   { label: "Confirmed", status: "Confirmed" },
   { label: "Done", status: "Done" },
+  { label: "Archived", status: "Archived" },
 ];
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [contactPreference, setContactPreference] =
+    useState<ContactPreference>("whatsapp");
+  const [countryCode, setCountryCode] = useState<string>("NG");
   const [loading, setLoading] = useState(true);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState("Pending");
 
-  // Fetch this vendor's orders, newest first.
-  // The nested select pulls each order's items AND the product names:
-  // order_items -> products
-  async function getOrders() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+  async function getOrders(
+    userId?: string,
+    isCurrent: () => boolean = () => true
+  ) {
+    let vendorId = userId;
+    if (!vendorId) {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (authError) {
+        console.error("ORDERS AUTH LOOKUP ERROR:", authError);
+        setLoading(false);
+        return;
+      }
+      if (!user) {
+        setNeedsLogin(true);
+        setLoading(false);
+        return;
+      }
+      vendorId = user.id;
+    }
 
-    // Nobody is logged in (e.g. someone browsing the public website).
-    // Show a friendly message instead of a never-ending spinner.
-    if (!user) {
-      setNeedsLogin(true);
+    const [ordersResult, profileResult] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("*, order_items(quantity, price_at_sale, products(name))")
+        .eq("user_id", vendorId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("profiles")
+        .select("contact_preference, country_code")
+        .eq("user_id", vendorId)
+        .maybeSingle(),
+    ]);
+
+    if (!isCurrent()) return;
+
+    if (ordersResult.error) {
+      console.error("ORDERS FETCH ERROR:", ordersResult.error);
       setLoading(false);
       return;
     }
 
-    const { data, error } = await supabase
-      .from("orders")
-      .select("*, order_items(quantity, price_at_sale, products(name))")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.log("ORDERS FETCH ERROR:", error);
-      setLoading(false);
-      return;
+    if (profileResult.data) {
+      setContactPreference(
+        (profileResult.data.contact_preference || "whatsapp") as ContactPreference
+      );
+      if (profileResult.data.country_code) {
+        setCountryCode(profileResult.data.country_code);
+      }
     }
 
-    setOrders(data || []);
+    setNeedsLogin(false);
+    setOrders(ordersResult.data || []);
     setLoading(false);
   }
 
-  // Refresh the list every time the user opens this tab
   useFocusEffect(
     useCallback(() => {
-      getOrders();
+      let active = true;
+      let refreshId = 0;
+      let channel: ReturnType<typeof supabase.channel> | null = null;
+
+      async function startOrders() {
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
+        if (!active) return;
+        if (error) {
+          console.error("ORDERS AUTH LOOKUP ERROR:", error);
+          setLoading(false);
+          return;
+        }
+        if (!user) {
+          setNeedsLogin(true);
+          setLoading(false);
+          return;
+        }
+
+        const refresh = () => {
+          if (!active) return;
+          const currentId = ++refreshId;
+          void getOrders(user.id, () => active && currentId === refreshId);
+        };
+
+        channel = supabase
+          .channel(`orders-${user.id}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "orders",
+              filter: `user_id=eq.${user.id}`,
+            },
+            refresh
+          )
+          .subscribe((status, subscriptionError) => {
+            if (status === "SUBSCRIBED") {
+              refresh();
+            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              console.error("ORDERS REALTIME SUBSCRIPTION ERROR:", subscriptionError);
+            }
+          });
+
+        refresh();
+      }
+
+      void startOrders();
+
+      return () => {
+        active = false;
+        if (channel) {
+          void supabase.removeChannel(channel).catch((error) => {
+            console.error("ORDERS REALTIME CLEANUP ERROR:", error);
+          });
+        }
+      };
     }, [])
   );
 
-  // Move an order to its next step (Confirmed or Done)
   async function updateStatus(orderId: string, newStatus: string) {
     const { error } = await supabase
       .from("orders")
@@ -96,7 +185,6 @@ export default function OrdersScreen() {
       .eq("id", orderId);
 
     if (error) {
-      console.error("Order status update failed:", error);
       Alert.alert(
         "Couldn't update this order",
         getUserFriendlyErrorMessage(error, "Please try again.")
@@ -104,25 +192,39 @@ export default function OrdersScreen() {
       return;
     }
 
-    // Reload so the list shows the new status
     getOrders();
+  }
+
+  function archiveOrder(orderId: string) {
+    Alert.alert(
+      "Archive order",
+      "This hides the order from your Done list. You can still find it under Archived.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Archive", onPress: () => updateStatus(orderId, "Archived") },
+      ]
+    );
   }
 
   function messageCustomer(order: Order) {
     const message = `Hi ${order.customer_name}, thank you for your order!`;
-    Linking.openURL(whatsappLink(order.customer_phone, message));
+    openContact(
+      order.customer_phone,
+      contactPreference,
+      message,
+      getDialCode(countryCode),
+      ""
+    );
   }
 
   function formatDate(iso: string) {
     return new Date(iso).toLocaleString();
   }
 
-  // Count how many orders are in each step (shown on the tabs)
   function countFor(status: string) {
     return orders.filter((order) => order.status === status).length;
   }
 
-  // Only show orders for the selected tab
   const shownOrders = orders.filter((order) => order.status === selectedStatus);
 
   if (loading) {
@@ -133,7 +235,6 @@ export default function OrdersScreen() {
     );
   }
 
-  // Not logged in yet — invite them to log in (mostly for the public web)
   if (needsLogin) {
     return (
       <View style={styles.container}>
@@ -141,7 +242,7 @@ export default function OrdersScreen() {
         <Text style={styles.subtitle}>Placed on your store link</Text>
         <View style={styles.emptyState}>
           <Feather name="log-in" size={44} color={colors.textSecondary} />
-          <Text style={styles.emptyTitle}>You're not logged in</Text>
+          <Text style={styles.emptyTitle}>You&apos;re not logged in</Text>
           <Text style={styles.emptyText}>
             Log in to see the orders for your store.
           </Text>
@@ -158,7 +259,12 @@ export default function OrdersScreen() {
       <Text style={styles.title}>Orders</Text>
       <Text style={styles.subtitle}>Placed on your store link</Text>
 
-      <View style={styles.chipRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipRow}
+        style={styles.chipScroll}
+      >
         {tabs.map((tab) => (
           <Chip
             key={tab.status}
@@ -167,7 +273,7 @@ export default function OrdersScreen() {
             onPress={() => setSelectedStatus(tab.status)}
           />
         ))}
-      </View>
+      </ScrollView>
 
       <FlatList
         data={shownOrders}
@@ -202,7 +308,6 @@ export default function OrdersScreen() {
 
           return (
             <View style={styles.card}>
-              {/* Top row: customer + status */}
               <View style={styles.cardHeader}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.customerName}>{item.customer_name}</Text>
@@ -213,12 +318,11 @@ export default function OrdersScreen() {
 
               <Text style={styles.dateText}>{formatDate(item.created_at)}</Text>
 
-              {/* Line items */}
               <View style={styles.itemsBox}>
                 {item.order_items.map((oi, index) => (
                   <Text key={index} style={styles.itemLine}>
-                    {oi.products?.name ?? "Product"} × {oi.quantity} — ₦
-                    {(oi.price_at_sale * oi.quantity).toLocaleString()}
+                    {oi.products?.name ?? "Product"} × {oi.quantity} —{" "}
+                    {formatPrice(oi.price_at_sale * oi.quantity, item.currency_code)}
                   </Text>
                 ))}
               </View>
@@ -228,14 +332,23 @@ export default function OrdersScreen() {
               ) : null}
 
               <Text style={styles.totalText}>
-                Total: ₦{Number(item.total).toLocaleString()}
+                Total: {formatPrice(Number(item.total), item.currency_code)}
               </Text>
 
-              {/* Actions */}
               <View style={styles.actions}>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title="WhatsApp"
+                    title={
+                      contactPreference === "call"
+                        ? "Call"
+                        : contactPreference === "email"
+                          ? "Email"
+                          : contactPreference === "twitter"
+                            ? "Tweet"
+                            : contactPreference === "sms"
+                              ? "Send SMS"
+                              : "Message"
+                    }
                     variant="secondary"
                     onPress={() => messageCustomer(item)}
                   />
@@ -255,6 +368,16 @@ export default function OrdersScreen() {
                     <Button
                       title="Mark as done"
                       onPress={() => updateStatus(item.id, "Done")}
+                    />
+                  </View>
+                ) : null}
+
+                {item.status === "Done" ? (
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title="Archive"
+                      variant="secondary"
+                      onPress={() => archiveOrder(item.id)}
                     />
                   </View>
                 ) : null}
@@ -292,16 +415,21 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.textSecondary,
     marginTop: 4,
-    marginBottom: 16,
+    marginBottom: 24,
+  },
+
+  chipScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 24,
   },
 
   chipRow: {
     flexDirection: "row",
     gap: 8,
-    marginBottom: 16,
+    paddingBottom: 8,
   },
 
-  // ---- Empty state ----
   emptyState: {
     alignItems: "center",
     paddingVertical: 50,
@@ -327,7 +455,6 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
 
-  // ---- Order card ----
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
