@@ -4,7 +4,6 @@ import { LOW_STOCK_LIMIT, STORE_BASE_URL } from "@/lib/config";
 import { getCurrencySymbol } from "@/lib/countries";
 import { supabase } from "@/lib/supabase";
 import { colors, radius } from "@/lib/theme";
-import { ContactPreference } from "@/lib/whatsapp";
 import { Feather, FontAwesome6 } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
@@ -99,8 +98,6 @@ export default function HomeScreen() {
   const [businessName, setBusinessName] = useState("");
   const [slug, setSlug] = useState<string | null>(null);
   const [currencyCode, setCurrencyCode] = useState("NGN");
-  const [contactPreference, setContactPreference] =
-    useState<ContactPreference>("whatsapp");
   const [productCount, setProductCount] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
   const [ordersThisWeek, setOrdersThisWeek] = useState(0);
@@ -117,7 +114,7 @@ export default function HomeScreen() {
     const [profileResult, productResult, orderResult] = await Promise.all([
       supabase
         .from("profiles")
-        .select("business_name, slug, currency_code, contact_preference")
+        .select("business_name, slug, currency_code")
         .eq("user_id", userId)
         .maybeSingle(),
       supabase
@@ -146,9 +143,6 @@ export default function HomeScreen() {
       setBusinessName(profile.business_name);
       setSlug(profile.slug);
       if (profile.currency_code) setCurrencyCode(profile.currency_code);
-      if (profile.contact_preference) {
-        setContactPreference(profile.contact_preference as ContactPreference);
-      }
       setStoreStatus("ready");
 
       // Remember it on the phone, so next time the card shows up instantly
@@ -158,7 +152,6 @@ export default function HomeScreen() {
           business_name: profile.business_name,
           slug: profile.slug,
           currency_code: profile.currency_code,
-          contact_preference: profile.contact_preference,
         })
       ).catch(() => {});
     } else {
@@ -263,17 +256,6 @@ export default function HomeScreen() {
     }, [authLoading, userId])
   );
 
-  // Ensure dashboard data loads on mount so the "Your store is live" card
-  // appears automatically on first app open without requiring a reload.
-  useEffect(() => {
-    if (authLoading || !userId) return;
-    let active = true;
-    let refreshId = 0;
-    const currentId = ++refreshId;
-    void loadDashboard(userId, () => active && currentId === refreshId);
-    return () => { active = false; };
-  }, [authLoading, userId]);
-
   // Show the last known store details instantly while fresh data loads,
   // so the share card is there the moment the app opens.
   useEffect(() => {
@@ -285,9 +267,6 @@ export default function HomeScreen() {
         setBusinessName((current) => current || cached.business_name || "");
         setSlug((current) => current || cached.slug || null);
         if (cached.currency_code) setCurrencyCode(cached.currency_code);
-        if (cached.contact_preference) {
-          setContactPreference(cached.contact_preference as ContactPreference);
-        }
         setStoreStatus((current) => (current === "loading" ? "ready" : current));
       })
       .catch(() => {});
@@ -351,10 +330,6 @@ export default function HomeScreen() {
   function previewCustomerStore() {
     if (!slug) return;
     router.push(`/store/${slug}`);
-  }
-
-  function shareOnWhatsApp() {
-    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(shareMessage)}`);
   }
 
   function shareToPlatform(platform: string) {

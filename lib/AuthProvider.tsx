@@ -20,8 +20,17 @@ export function AuthProvider({
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  async function checkSession() {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    setSession(session);
+    setLoading(false);
+  }
+
   useEffect(() => {
-    checkSession();
+    void checkSession();
 
     const {
       data: listener,
@@ -35,15 +44,6 @@ export function AuthProvider({
       listener.subscription.unsubscribe();
     };
   }, []);
-
-  async function checkSession() {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    setSession(session);
-    setLoading(false);
-  }
 
   return (
     <AuthContext.Provider

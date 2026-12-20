@@ -1,3 +1,8 @@
+/* eslint-disable react-hooks/immutability, react-hooks/set-state-in-effect --
+   Reanimated shared values are mutable by design inside gesture/worklet
+   callbacks, and this editor intentionally resets its local state when a new
+   photo opens. Both patterns are correct here; the React Compiler lint rules
+   cannot see through them. */
 import { Feather } from "@expo/vector-icons";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { useEffect, useState } from "react";
