@@ -32,6 +32,7 @@ import {
   getCountryName,
   getCurrencyInfo,
   suggestCountry,
+  toInternationalPhone,
 } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -153,9 +154,8 @@ export default function BusinessSetupScreen() {
 
     const slug = generateSlug(businessName.trim());
 
-    // Combine the selected country's dial code with the local digits
-    const dialCode = getDialCode(countryCode);
-    const fullPhone = dialCode ? `${dialCode}${phoneLocal.trim()}` : phoneLocal.trim();
+    // Combine the country dial code with the local digits
+    const fullPhone = toInternationalPhone(phoneLocal, countryCode);
 
     const { error } = await supabase.from("profiles").insert({
       user_id: user.id,

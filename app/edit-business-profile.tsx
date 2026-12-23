@@ -13,6 +13,7 @@ import {
   getCountry,
   getCountryName,
   getCurrencyInfo,
+  toInternationalPhone,
 } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import { File } from "expo-file-system";
@@ -53,6 +54,7 @@ function generateSlug(name: string): string {
 
 export default function EditBusinessProfileScreen() {
   const [businessName, setBusinessName] = useState("");
+  const [originalName, setOriginalName] = useState("");
   const [phoneLocal, setPhoneLocal] = useState("");
   const [category, setCategory] = useState("");
   const [countryCode, setCountryCode] = useState<CountryCode | null>(null);
@@ -115,6 +117,7 @@ export default function EditBusinessProfileScreen() {
       }
 
       setBusinessName(data.business_name || "");
+      setOriginalName(data.business_name || "");
       const storedPhone = data.phone || "";
       setCategory(data.category || "");
       setCurrencyCode(data.currency_code || "NGN");
@@ -200,12 +203,13 @@ export default function EditBusinessProfileScreen() {
       logoUrl = null;
     }
 
-    // Regenerate the slug if the business name changed
-    const slug = generateSlug(businessName.trim());
+    // The store link (slug) is what customers already have saved or shared,
+    // so only regenerate it when the store name actually changed.
+    const nameChanged = businessName.trim() !== originalName;
+    const slug = nameChanged ? generateSlug(businessName.trim()) : null;
 
-    // Combine the selected country's dial code with the local digits for storage
-    const dialCode = getDialCode(countryCode);
-    const fullPhone = dialCode ? `${dialCode}${phoneLocal.trim()}` : phoneLocal.trim();
+    // Combine the country dial code with the local digits for storage
+    const fullPhone = toInternationalPhone(phoneLocal, countryCode);
 
     // Update the text fields first
     const { error } = await supabase
@@ -217,7 +221,7 @@ export default function EditBusinessProfileScreen() {
         country_code: countryCode ?? "NG",
         currency_code: currencyCode,
         contact_preference: contactPreference,
-        slug,
+        ...(slug ? { slug } : {}),
       })
       .eq("user_id", user.id);
 

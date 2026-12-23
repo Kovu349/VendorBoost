@@ -519,6 +519,24 @@ export function getDialCode(code?: string | null): string {
   return found?.dialCode ?? "";
 }
 
+// Combines a country's dial code with a local phone number for storage.
+// Local numbers often start with 0 (e.g. 0801...). That 0 is dropped once the
+// international dial code is added, so we never store +2340801...
+export function toInternationalPhone(
+  localNumber: string,
+  countryCode?: string | null
+): string {
+  const local = localNumber.trim();
+  if (!local) return "";
+  if (local.startsWith("+")) return local; // already international
+
+  const dialCode = getDialCode(countryCode);
+  if (!dialCode) return local;
+
+  const digits = local.replace(/\D/g, "").replace(/^0+/, "");
+  return `${dialCode}${digits}`;
+}
+
 // ---- Device country detection ----
 
 // Detects the device's country from the system locale.

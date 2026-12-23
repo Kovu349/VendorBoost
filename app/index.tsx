@@ -4,7 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { Asset } from "expo-asset";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 const logoAsset = require("../assets/images/Vendorboost.png");
 
@@ -52,6 +52,13 @@ export default function SplashScreen() {
               their link or QR code with you.
             </Text>
           </View>
+
+          <Pressable
+            style={styles.webLogin}
+            onPress={() => router.push("/login")}
+          >
+            <Text style={styles.webLoginText}>Are you a vendor? Log in</Text>
+          </Pressable>
         </View>
         <Text style={styles.webFooter}>Powered by VendorBoost</Text>
       </View>
@@ -140,6 +147,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
     color: colors.textSecondary,
+  },
+
+  webLogin: {
+    marginTop: 20,
+    paddingVertical: 10,
+  },
+
+  webLoginText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: colors.primary,
   },
 
   webFooter: {

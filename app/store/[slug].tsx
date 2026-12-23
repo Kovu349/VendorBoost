@@ -600,16 +600,18 @@ export default function StorefrontScreen() {
 
                     <View style={{ marginTop: 10 }}>
                       {soldOut ? (
-                        <Button
-                          title="Message seller"
-                          variant="secondary"
-                          disabled={isVendorPreview}
-                          onPress={() =>
-                            messageVendor(
-                              `Hi, is ${product.name} coming back in stock?`
-                            )
-                          }
-                        />
+                        vendor.phone ? (
+                          <Button
+                            title="Message seller"
+                            variant="secondary"
+                            disabled={isVendorPreview}
+                            onPress={() =>
+                              messageVendor(
+                                `Hi, is ${product.name} coming back in stock?`
+                              )
+                            }
+                          />
+                        ) : null
                       ) : inCart > 0 ? (
                         <View style={{ flex: 1 }}>
                           <Button
