@@ -33,7 +33,7 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
       });
@@ -48,6 +48,24 @@ export default function LoginScreen() {
           )
         );
         return;
+      }
+
+      // A vendor without a business profile still needs to finish setup.
+      const userId = data.user?.id;
+
+      if (userId) {
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("user_id")
+          .eq("user_id", userId)
+          .maybeSingle();
+
+        if (!profileError) {
+          router.replace(profile ? "/(tabs)" : "/business-setup");
+          return;
+        }
+
+        console.error("Profile check failed:", profileError);
       }
 
       router.replace("/(tabs)");

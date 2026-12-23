@@ -61,6 +61,7 @@ export default function EditBusinessProfileScreen() {
   const [countryModalVisible, setCountryModalVisible] = useState(false);
   const [countrySearch, setCountrySearch] = useState("");
   const [currencyCode, setCurrencyCode] = useState<string>("NGN");
+  const [originalCurrency, setOriginalCurrency] = useState<string>("NGN");
   const [currencies, setCurrencies] = useState<CurrencyOption[]>(SUPPORTED_CURRENCIES);
   const [currencyModalVisible, setCurrencyModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
@@ -121,6 +122,7 @@ export default function EditBusinessProfileScreen() {
       const storedPhone = data.phone || "";
       setCategory(data.category || "");
       setCurrencyCode(data.currency_code || "NGN");
+      setOriginalCurrency(data.currency_code || "NGN");
       setContactPreference((data.contact_preference || "whatsapp") as ContactPreference);
 
       // Resolve the country first (saved country or device suggestion) before splitting phone
@@ -180,6 +182,38 @@ export default function EditBusinessProfileScreen() {
     if (!user) {
       setSaving(false);
       return;
+    }
+
+    // Product prices are plain numbers shown in the store's currency.
+    // Changing currency would relabel them without converting them, so
+    // block it while products exist.
+    if (currencyCode !== originalCurrency) {
+      const { count, error: countError } = await supabase
+        .from("products")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
+
+      if (countError) {
+        Alert.alert(
+          "Couldn't check your products",
+          getUserFriendlyErrorMessage(
+            countError,
+            "Please check your connection and try again."
+          )
+        );
+        setSaving(false);
+        return;
+      }
+
+      const productCount = count ?? 0;
+      if (productCount > 0) {
+        Alert.alert(
+          "Currency not changed",
+          `You have ${productCount} product${productCount === 1 ? "" : "s"}. Changing the store currency would relabel their prices without converting them. Update the prices first, or keep the current currency.`
+        );
+        setSaving(false);
+        return;
+      }
     }
 
     let logoUrl: string | null = existingLogoUrl;

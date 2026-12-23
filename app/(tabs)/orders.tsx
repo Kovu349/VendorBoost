@@ -46,6 +46,16 @@ const tabs = [
   { label: "Archived", status: "Archived" },
 ];
 
+// Customers can only be reached by phone, so social/email preferences
+// fall back to WhatsApp for order messages.
+const CONTACT_LABELS = {
+  whatsapp: "Message",
+  sms: "Send SMS",
+  call: "Call",
+} as const;
+
+type PhonePreference = keyof typeof CONTACT_LABELS;
+
 export default function OrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [contactPreference, setContactPreference] =
@@ -206,14 +216,19 @@ export default function OrdersScreen() {
     );
   }
 
+  function phonePreference(): PhonePreference {
+    if (contactPreference === "sms") return "sms";
+    if (contactPreference === "call") return "call";
+    return "whatsapp";
+  }
+
   function messageCustomer(order: Order) {
     const message = `Hi ${order.customer_name}, thank you for your order!`;
     openContact(
       order.customer_phone,
-      contactPreference,
+      phonePreference(),
       message,
-      getDialCode(countryCode),
-      ""
+      getDialCode(countryCode)
     );
   }
 
@@ -338,17 +353,7 @@ export default function OrdersScreen() {
               <View style={styles.actions}>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title={
-                      contactPreference === "call"
-                        ? "Call"
-                        : contactPreference === "email"
-                          ? "Email"
-                          : contactPreference === "twitter"
-                            ? "Tweet"
-                            : contactPreference === "sms"
-                              ? "Send SMS"
-                              : "Message"
-                    }
+                    title={CONTACT_LABELS[phonePreference()]}
                     variant="secondary"
                     onPress={() => messageCustomer(item)}
                   />
