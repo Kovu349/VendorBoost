@@ -123,6 +123,10 @@ export default function LoginScreen() {
 
         <Button title="Log in" icon="log-in" onPress={login} loading={loading} />
 
+        <Pressable onPress={() => router.push("/(auth)/forgot-password")}>
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </Pressable>
+
         <Pressable onPress={() => router.replace("/signup")}>
           <Text style={styles.bottomText}>
             Don&apos;t have an account?{" "}
@@ -161,6 +165,14 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 4,
     marginBottom: 28,
+  },
+
+  forgotText: {
+    textAlign: "center",
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.primary,
   },
 
   bottomText: {

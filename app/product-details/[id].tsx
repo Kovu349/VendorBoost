@@ -117,47 +117,35 @@ export default function ProductDetailsScreen() {
     }
   }
 
-  // Delete product after user confirms
-  function confirmDelete() {
+  // Archive or restore a product. Archiving only hides it, so past orders
+  // keep the product they refer to (no order history is deleted).
+  async function setHidden(hidden: boolean) {
+    const { error } = await supabase
+      .from("products")
+      .update({ hidden })
+      .eq("id", id);
+
+    if (error) {
+      Alert.alert("Couldn't update this product", error.message);
+      return;
+    }
+
+    setProduct((current) => (current ? { ...current, hidden } : current));
+  }
+
+  function confirmArchive() {
     Alert.alert(
-      "Delete Product",
-      "Are you sure you want to delete this product?",
+      "Archive product",
+      "This hides the product from your store but keeps its order history. You can show it again anytime.",
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Delete",
+          text: "Archive",
           style: "destructive",
-          onPress: deleteProduct,
+          onPress: () => setHidden(true),
         },
       ]
     );
-  }
-
-  async function deleteProduct() {
-    // Orders keep a reference to each product they contained.
-    // We have to remove those references first, otherwise the database
-    // won't allow us to delete the product itself.
-    const { error: itemsError } = await supabase
-      .from("order_items")
-      .delete()
-      .eq("product_id", id);
-
-    if (itemsError) {
-      Alert.alert(
-        "Delete failed",
-        `Couldn't remove order history for this product.\n\n${itemsError.message}`
-      );
-      return;
-    }
-
-    const { error } = await supabase.from("products").delete().eq("id", id);
-
-    if (error) {
-      Alert.alert("Delete failed", error.message);
-      return;
-    }
-
-    router.back();
   }
 
   if (loading) {
@@ -248,12 +236,21 @@ export default function ProductDetailsScreen() {
           variant="secondary"
           onPress={shareProduct}
         />
-        <Button
-          title="Delete product"
-          icon="trash-2"
-          variant="danger"
-          onPress={confirmDelete}
-        />
+        {product.hidden ? (
+          <Button
+            title="Show in store"
+            icon="eye"
+            variant="secondary"
+            onPress={() => setHidden(false)}
+          />
+        ) : (
+          <Button
+            title="Archive product"
+            icon="archive"
+            variant="danger"
+            onPress={confirmArchive}
+          />
+        )}
       </View>
     </ScrollView>
   );

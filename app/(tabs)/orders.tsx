@@ -13,6 +13,7 @@ import {
     ActivityIndicator,
     Alert,
     FlatList,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -44,6 +45,7 @@ const tabs = [
   { label: "Confirmed", status: "Confirmed" },
   { label: "Done", status: "Done" },
   { label: "Archived", status: "Archived" },
+  { label: "Cancelled", status: "Cancelled" },
 ];
 
 // Customers can only be reached by phone, so social/email preferences
@@ -212,6 +214,37 @@ export default function OrdersScreen() {
       [
         { text: "Cancel", style: "cancel" },
         { text: "Archive", onPress: () => updateStatus(orderId, "Archived") },
+      ]
+    );
+  }
+
+  async function cancelOrder(orderId: string) {
+    const { error } = await supabase.rpc("cancel_order", {
+      p_order_id: orderId,
+    });
+
+    if (error) {
+      Alert.alert(
+        "Couldn't cancel this order",
+        getUserFriendlyErrorMessage(error, "Please try again.")
+      );
+      return;
+    }
+
+    getOrders();
+  }
+
+  function confirmCancel(orderId: string) {
+    Alert.alert(
+      "Cancel order",
+      "The items go back into your stock and the order moves to Cancelled. This cannot be undone.",
+      [
+        { text: "Keep order", style: "cancel" },
+        {
+          text: "Cancel order",
+          style: "destructive",
+          onPress: () => cancelOrder(orderId),
+        },
       ]
     );
   }
@@ -387,6 +420,15 @@ export default function OrdersScreen() {
                   </View>
                 ) : null}
               </View>
+
+              {item.status === "Pending" || item.status === "Confirmed" ? (
+                <Pressable
+                  style={styles.cancelLink}
+                  onPress={() => confirmCancel(item.id)}
+                >
+                  <Text style={styles.cancelLinkText}>Cancel order</Text>
+                </Pressable>
+              ) : null}
             </View>
           );
         }}
@@ -526,5 +568,17 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     gap: 10,
+  },
+
+  cancelLink: {
+    alignSelf: "center",
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+
+  cancelLinkText: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.danger,
   },
 });

@@ -256,10 +256,10 @@ These are real behaviors in the current code, not plans:
   applied in Supabase, otherwise Messenger/Telegram/X/Email saves still fail.
   There is also no stored email address or social handle yet, so those methods
   share the store link instead of messaging a specific account.
-- **Deleting a product deletes its `order_items`**, destroying order line
-  history (the order total remains).
-- **No stock restore/cancel flow** for orders.
-- **No password reset ("forgot password") screen.**
+- **Password reset needs Supabase config:** the app has Forgot Password and
+  Reset Password screens, but `vendorboost://reset-password` must be added to
+  Supabase Auth → URL Configuration → Redirect URLs (and email confirmation
+  enabled for that redirect) before the mobile reset link works.
 - Minimum password length is 6.
 - **No tests and no CI.** No `.github` workflows, no test framework.
 - **Unused dependencies:** `yaml`, `expo-haptics`, `expo-symbols`,
@@ -283,15 +283,20 @@ These are real behaviors in the current code, not plans:
 ## 10. Implemented vs planned
 
 **Implemented and working in code:** vendor auth, onboarding, business profile,
-product CRUD with multi-image and hide, public storefront, cart + checkout RPC,
-order status management with realtime refresh, store sharing + QR, multi-country
-and multi-currency support, account deletion, password change, support email.
+product CRUD with multi-image and archive/restore, public storefront, cart +
+checkout RPC, order status management (including cancel with stock restore) and
+realtime refresh, store sharing + QR, multi-country and multi-currency support,
+account deletion, password change, password reset screens, support email.
+
+**Database migrations to apply in Supabase:** `20261223_allow_all_contact_preferences.sql`
+and `20261224_cancel_order.sql`. Until applied, those two features fail at the
+database level.
 
 **Not implemented (do not assume they exist):** customer accounts (explicitly
 not planned), payments, subscriptions, multi-store/employee accounts, analytics
-dashboards, push notifications, dark mode, offline mode, password reset, order
-cancellation/stock restore, a separate vendor order-details screen, admin
-dashboard, automated tests/CI.
+dashboards, push notifications, dark mode, offline mode, permanent product
+deletion, a separate vendor order-details screen, admin dashboard, automated
+tests/CI.
 
 `PROJECT_RULES.md` describes the product vision. Its "Tech Stack" (SDK 54) and
 some roadmap/completed markers are outdated compared with the code.

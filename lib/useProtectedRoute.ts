@@ -7,7 +7,8 @@ import { useEffect } from "react";
  *
  * This decides who is allowed to see which screens:
  *
- *   PUBLIC  (anyone)   ->  /(auth)   welcome, login, signup
+ *   PUBLIC  (anyone)   ->  /(auth)   welcome, login, signup, forgot-password
+ *   PUBLIC  (anyone)   ->  /reset-password  (recovery token sets the session)
  *   PUBLIC  (anyone)   ->  /store/...  the customer storefront
  *   PRIVATE (vendors)  ->  everything else (dashboard, products,
  *                          orders, profile, add/edit product, ...)
@@ -31,13 +32,16 @@ export function useProtectedRoute() {
     // The storefront is open to everyone (customers never log in).
     const isStorefront = currentGroup === "store";
 
-    // Welcome / login / signup are open to everyone too.
+    // Welcome / login / signup / forgot-password are open to everyone too.
     const isAuthGroup = currentGroup === "(auth)";
+
+    // Password reset is allowed with the temporary recovery session.
+    const isResetPassword = currentGroup === "reset-password";
 
     // The splash screen (the very first screen, no group) decides where
     // to go by itself, so the guard leaves it alone.
     const isSplash = !currentGroup;
-    if (isSplash) return;
+    if (isSplash || isResetPassword) return;
 
     const isLoggedIn = session != null;
 
@@ -52,7 +56,7 @@ export function useProtectedRoute() {
 
     // ---- Logged-in vendor ----
     // Don't sit on the login/signup screens anymore.
-    if (isAuthGroup) {
+    if (isAuthGroup && segments[1] !== "forgot-password") {
       router.replace("/(tabs)");
     }
   }, [session, loading, segments, router]);
