@@ -13,6 +13,7 @@ import {
   getCountry,
   getCountryName,
   getCurrencyInfo,
+  toInternationalPhone,
 } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import { File } from "expo-file-system";
@@ -53,12 +54,14 @@ function generateSlug(name: string): string {
 
 export default function EditBusinessProfileScreen() {
   const [businessName, setBusinessName] = useState("");
+  const [originalName, setOriginalName] = useState("");
   const [phoneLocal, setPhoneLocal] = useState("");
   const [category, setCategory] = useState("");
   const [countryCode, setCountryCode] = useState<CountryCode | null>(null);
   const [countryModalVisible, setCountryModalVisible] = useState(false);
   const [countrySearch, setCountrySearch] = useState("");
   const [currencyCode, setCurrencyCode] = useState<string>("NGN");
+  const [originalCurrency, setOriginalCurrency] = useState<string>("NGN");
   const [currencies, setCurrencies] = useState<CurrencyOption[]>(SUPPORTED_CURRENCIES);
   const [currencyModalVisible, setCurrencyModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
@@ -115,9 +118,11 @@ export default function EditBusinessProfileScreen() {
       }
 
       setBusinessName(data.business_name || "");
+      setOriginalName(data.business_name || "");
       const storedPhone = data.phone || "";
       setCategory(data.category || "");
       setCurrencyCode(data.currency_code || "NGN");
+      setOriginalCurrency(data.currency_code || "NGN");
       setContactPreference((data.contact_preference || "whatsapp") as ContactPreference);
 
       // Resolve the country first (saved country or device suggestion) before splitting phone
@@ -179,6 +184,38 @@ export default function EditBusinessProfileScreen() {
       return;
     }
 
+    // Product prices are plain numbers shown in the store's currency.
+    // Changing currency would relabel them without converting them, so
+    // block it while products exist.
+    if (currencyCode !== originalCurrency) {
+      const { count, error: countError } = await supabase
+        .from("products")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
+
+      if (countError) {
+        Alert.alert(
+          "Couldn't check your products",
+          getUserFriendlyErrorMessage(
+            countError,
+            "Please check your connection and try again."
+          )
+        );
+        setSaving(false);
+        return;
+      }
+
+      const productCount = count ?? 0;
+      if (productCount > 0) {
+        Alert.alert(
+          "Currency not changed",
+          `You have ${productCount} product${productCount === 1 ? "" : "s"}. Changing the store currency would relabel their prices without converting them. Update the prices first, or keep the current currency.`
+        );
+        setSaving(false);
+        return;
+      }
+    }
+
     let logoUrl: string | null = existingLogoUrl;
 
     if (logo && logo !== existingLogoUrl) {
@@ -200,12 +237,13 @@ export default function EditBusinessProfileScreen() {
       logoUrl = null;
     }
 
-    // Regenerate the slug if the business name changed
-    const slug = generateSlug(businessName.trim());
+    // The store link (slug) is what customers already have saved or shared,
+    // so only regenerate it when the store name actually changed.
+    const nameChanged = businessName.trim() !== originalName;
+    const slug = nameChanged ? generateSlug(businessName.trim()) : null;
 
-    // Combine the selected country's dial code with the local digits for storage
-    const dialCode = getDialCode(countryCode);
-    const fullPhone = dialCode ? `${dialCode}${phoneLocal.trim()}` : phoneLocal.trim();
+    // Combine the country dial code with the local digits for storage
+    const fullPhone = toInternationalPhone(phoneLocal, countryCode);
 
     // Update the text fields first
     const { error } = await supabase
@@ -217,7 +255,7 @@ export default function EditBusinessProfileScreen() {
         country_code: countryCode ?? "NG",
         currency_code: currencyCode,
         contact_preference: contactPreference,
-        slug,
+        ...(slug ? { slug } : {}),
       })
       .eq("user_id", user.id);
 

@@ -314,12 +314,14 @@ export default function StorefrontScreen() {
   // When preference is 'call', the Message button falls back to SMS so both Message & Call work.
   function messageVendor(message = "") {
     if (!vendor?.phone) return;
-    const channel: ContactPreference =
-      vendor.contact_preference === "sms" || vendor.contact_preference === "call"
-        ? "sms"
-        : "whatsapp";
     const storeLink = slug ? `${STORE_BASE_URL}/store/${slug}` : "";
-    openContact(vendor.phone, channel, message, undefined, storeLink);
+    openContact(
+      vendor.phone,
+      vendor.contact_preference ?? "whatsapp",
+      message,
+      undefined,
+      storeLink
+    );
   }
 
   function callVendor() {
@@ -489,7 +491,7 @@ export default function StorefrontScreen() {
             ) : vendor.contact_preference === "messenger" ? (
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Message on Messenger"
+                  title="Share on Messenger"
                   icon="send"
                   variant="secondary"
                   disabled={isVendorPreview}
@@ -499,7 +501,7 @@ export default function StorefrontScreen() {
             ) : vendor.contact_preference === "telegram" ? (
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Message on Telegram"
+                  title="Share on Telegram"
                   icon="mail"
                   variant="secondary"
                   disabled={isVendorPreview}
@@ -600,16 +602,18 @@ export default function StorefrontScreen() {
 
                     <View style={{ marginTop: 10 }}>
                       {soldOut ? (
-                        <Button
-                          title="Message seller"
-                          variant="secondary"
-                          disabled={isVendorPreview}
-                          onPress={() =>
-                            messageVendor(
-                              `Hi, is ${product.name} coming back in stock?`
-                            )
-                          }
-                        />
+                        vendor.phone ? (
+                          <Button
+                            title="Message seller"
+                            variant="secondary"
+                            disabled={isVendorPreview}
+                            onPress={() =>
+                              messageVendor(
+                                `Hi, is ${product.name} coming back in stock?`
+                              )
+                            }
+                          />
+                        ) : null
                       ) : inCart > 0 ? (
                         <View style={{ flex: 1 }}>
                           <Button

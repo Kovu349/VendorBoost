@@ -33,7 +33,7 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
       });
@@ -48,6 +48,24 @@ export default function LoginScreen() {
           )
         );
         return;
+      }
+
+      // A vendor without a business profile still needs to finish setup.
+      const userId = data.user?.id;
+
+      if (userId) {
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("user_id")
+          .eq("user_id", userId)
+          .maybeSingle();
+
+        if (!profileError) {
+          router.replace(profile ? "/(tabs)" : "/business-setup");
+          return;
+        }
+
+        console.error("Profile check failed:", profileError);
       }
 
       router.replace("/(tabs)");
@@ -105,6 +123,10 @@ export default function LoginScreen() {
 
         <Button title="Log in" icon="log-in" onPress={login} loading={loading} />
 
+        <Pressable onPress={() => router.push("/(auth)/forgot-password")}>
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </Pressable>
+
         <Pressable onPress={() => router.replace("/signup")}>
           <Text style={styles.bottomText}>
             Don&apos;t have an account?{" "}
@@ -143,6 +165,14 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 4,
     marginBottom: 28,
+  },
+
+  forgotText: {
+    textAlign: "center",
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.primary,
   },
 
   bottomText: {

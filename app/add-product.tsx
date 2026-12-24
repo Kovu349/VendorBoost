@@ -111,6 +111,19 @@ export default function AddProductScreen() {
       return;
     }
 
+    const price = Number(data.price);
+    const stock = Number(data.stock);
+
+    if (!Number.isFinite(price) || price < 0) {
+      Alert.alert("Invalid price", "Enter a price of 0 or more.");
+      return;
+    }
+
+    if (!Number.isInteger(stock) || stock < 0) {
+      Alert.alert("Invalid stock", "Enter a whole number of items (0 or more).");
+      return;
+    }
+
     setSaving(true);
 
     const {
@@ -142,8 +155,8 @@ export default function AddProductScreen() {
     const { error } = await supabase.from("products").insert({
       user_id: user.id,
       name: data.name.trim(),
-      price: Number(data.price),
-      stock: Number(data.stock),
+      price,
+      stock,
       description: data.description,
       image_url: imageUrls[0] ?? null,
       image_urls: imageUrls,

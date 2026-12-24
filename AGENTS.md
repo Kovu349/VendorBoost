@@ -32,8 +32,8 @@ authenticated user.
 Read the exact versions from `package.json` before using any API that changes
 between releases. Current state:
 
-- **Expo SDK 58** (`expo ^58.0.0`), Expo Router `^58.0.33`
-- **React Native 0.88.1**, **React 19.3.0**
+- **Expo SDK 58** (`expo` 58.1.x), Expo Router 58.1.x
+- **React Native 0.88.x**, **React 19.3.0**
 - **TypeScript ~6.0.3**, `strict: true`, path alias `@/*` → project root
 - **Supabase** (`@supabase/supabase-js ^2.108.2`): Postgres, Auth, Storage,
   Realtime, Edge Functions (Deno)
@@ -251,38 +251,22 @@ At the time of writing, typecheck passes but lint fails (see known issues).
 
 These are real behaviors in the current code, not plans:
 
-- **Contact preference mismatch:** the UI offers Messenger, Telegram, X and
-  Email, but the DB CHECK allows only `whatsapp | sms | call`; saving the others
-  fails. "Email" also has no stored email address.
-- **Slug regenerated on every profile save** (`edit-business-profile.tsx`),
-  invalidating previously shared store links/QR codes. Collisions are not
-  retried.
-- **Deleting a product deletes its `order_items`**, destroying order line
-  history (the order total remains).
-- **Phone double prefix:** entering a local number starting with `0` can store
-  `+2340801...`, producing invalid WhatsApp links.
-- **Contact routing:** several contact preferences fall back to WhatsApp, and
-  Messenger/Telegram/Email buttons do not open the expected app.
-- **No profile check after login:** a user without a `profiles` row reaches the
-  tabs instead of onboarding.
-- **Changing store currency does not convert product prices** (values are
-  reinterpreted in the new currency).
-- **Price/stock accept negative or non-finite values**, which can corrupt the
-  storefront cart math.
-- **No stock restore/cancel flow** for orders.
-- **No password reset ("forgot password") screen.**
+- **Contact preference:** the app allows all seven methods, but
+  `supabase/migrations/20261223_allow_all_contact_preferences.sql` must be
+  applied in Supabase, otherwise Messenger/Telegram/X/Email saves still fail.
+  There is also no stored email address or social handle yet, so those methods
+  share the store link instead of messaging a specific account.
+- **Password reset needs Supabase config:** the app has Forgot Password and
+  Reset Password screens, but `vendorboost://reset-password` must be added to
+  Supabase Auth → URL Configuration → Redirect URLs (and email confirmation
+  enabled for that redirect) before the mobile reset link works.
 - Minimum password length is 6.
-- **Web root never enters the vendor app:** `app/index.tsx` shows a marketing
-  card on web with no login link.
-- **Lint currently fails:** 12 errors / 2 warnings. Most are
-  `react-hooks/immutability` in `PhotoEditor.tsx` (Reanimated shared values;
-  likely React Compiler false positives), plus `set-state-in-effect` and two
-  unused variables in `app/(tabs)/index.tsx`.
 - **No tests and no CI.** No `.github` workflows, no test framework.
 - **Unused dependencies:** `yaml`, `expo-haptics`, `expo-symbols`,
   `expo-web-browser`, `expo-image`, `expo-font` are not imported by app source
   (some are still referenced as config plugins).
-- `_tmp_stale_mc54/` is committed stale Metro cache (27 files).
+- `_tmp_stale_mc54/` is stale Metro cache that can reappear; it is no longer
+  committed.
 - `README.md` is still the create-expo-app boilerplate.
 - Deployment host: **Cloudflare Pages** (confirmed by the project owner on
   2026-12-16; store links point at `vendorboost-storefront.pages.dev`).
@@ -299,15 +283,20 @@ These are real behaviors in the current code, not plans:
 ## 10. Implemented vs planned
 
 **Implemented and working in code:** vendor auth, onboarding, business profile,
-product CRUD with multi-image and hide, public storefront, cart + checkout RPC,
-order status management with realtime refresh, store sharing + QR, multi-country
-and multi-currency support, account deletion, password change, support email.
+product CRUD with multi-image and archive/restore, public storefront, cart +
+checkout RPC, order status management (including cancel with stock restore) and
+realtime refresh, store sharing + QR, multi-country and multi-currency support,
+account deletion, password change, password reset screens, support email.
+
+**Database migrations to apply in Supabase:** `20261223_allow_all_contact_preferences.sql`
+and `20261224_cancel_order.sql`. Until applied, those two features fail at the
+database level.
 
 **Not implemented (do not assume they exist):** customer accounts (explicitly
 not planned), payments, subscriptions, multi-store/employee accounts, analytics
-dashboards, push notifications, dark mode, offline mode, password reset, order
-cancellation/stock restore, a separate vendor order-details screen, admin
-dashboard, automated tests/CI.
+dashboards, push notifications, dark mode, offline mode, permanent product
+deletion, a separate vendor order-details screen, admin dashboard, automated
+tests/CI.
 
 `PROJECT_RULES.md` describes the product vision. Its "Tech Stack" (SDK 54) and
 some roadmap/completed markers are outdated compared with the code.

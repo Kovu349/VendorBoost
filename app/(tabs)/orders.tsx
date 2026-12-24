@@ -13,6 +13,7 @@ import {
     ActivityIndicator,
     Alert,
     FlatList,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -44,7 +45,18 @@ const tabs = [
   { label: "Confirmed", status: "Confirmed" },
   { label: "Done", status: "Done" },
   { label: "Archived", status: "Archived" },
+  { label: "Cancelled", status: "Cancelled" },
 ];
+
+// Customers can only be reached by phone, so social/email preferences
+// fall back to WhatsApp for order messages.
+const CONTACT_LABELS = {
+  whatsapp: "Message",
+  sms: "Send SMS",
+  call: "Call",
+} as const;
+
+type PhonePreference = keyof typeof CONTACT_LABELS;
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -206,14 +218,50 @@ export default function OrdersScreen() {
     );
   }
 
+  async function cancelOrder(orderId: string) {
+    const { error } = await supabase.rpc("cancel_order", {
+      p_order_id: orderId,
+    });
+
+    if (error) {
+      Alert.alert(
+        "Couldn't cancel this order",
+        getUserFriendlyErrorMessage(error, "Please try again.")
+      );
+      return;
+    }
+
+    getOrders();
+  }
+
+  function confirmCancel(orderId: string) {
+    Alert.alert(
+      "Cancel order",
+      "The items go back into your stock and the order moves to Cancelled. This cannot be undone.",
+      [
+        { text: "Keep order", style: "cancel" },
+        {
+          text: "Cancel order",
+          style: "destructive",
+          onPress: () => cancelOrder(orderId),
+        },
+      ]
+    );
+  }
+
+  function phonePreference(): PhonePreference {
+    if (contactPreference === "sms") return "sms";
+    if (contactPreference === "call") return "call";
+    return "whatsapp";
+  }
+
   function messageCustomer(order: Order) {
     const message = `Hi ${order.customer_name}, thank you for your order!`;
     openContact(
       order.customer_phone,
-      contactPreference,
+      phonePreference(),
       message,
-      getDialCode(countryCode),
-      ""
+      getDialCode(countryCode)
     );
   }
 
@@ -338,17 +386,7 @@ export default function OrdersScreen() {
               <View style={styles.actions}>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title={
-                      contactPreference === "call"
-                        ? "Call"
-                        : contactPreference === "email"
-                          ? "Email"
-                          : contactPreference === "twitter"
-                            ? "Tweet"
-                            : contactPreference === "sms"
-                              ? "Send SMS"
-                              : "Message"
-                    }
+                    title={CONTACT_LABELS[phonePreference()]}
                     variant="secondary"
                     onPress={() => messageCustomer(item)}
                   />
@@ -382,6 +420,15 @@ export default function OrdersScreen() {
                   </View>
                 ) : null}
               </View>
+
+              {item.status === "Pending" || item.status === "Confirmed" ? (
+                <Pressable
+                  style={styles.cancelLink}
+                  onPress={() => confirmCancel(item.id)}
+                >
+                  <Text style={styles.cancelLinkText}>Cancel order</Text>
+                </Pressable>
+              ) : null}
             </View>
           );
         }}
@@ -521,5 +568,17 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     gap: 10,
+  },
+
+  cancelLink: {
+    alignSelf: "center",
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+
+  cancelLinkText: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.danger,
   },
 });

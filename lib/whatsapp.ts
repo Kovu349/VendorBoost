@@ -39,8 +39,9 @@ export function callLink(phone: string) {
   return `tel:${cleanPhone}`;
 }
 
-// Opens WhatsApp, SMS, Phone Call, Messenger, Telegram, Email, or Twitter depending on the vendor's preference.
-// Messenger, Telegram, and Twitter don't use phone numbers — they open the store link instead.
+// Opens the app that matches the vendor's preferred contact method.
+// Phone-based methods use the number; social methods share the store link
+// because we don't store usernames yet.
 export function openContact(
   phone: string,
   preference: ContactPreference = "whatsapp",
@@ -48,31 +49,32 @@ export function openContact(
   defaultDialCode?: string | null,
   storeLink = ""
 ) {
-  if (preference === "sms") {
-    return Linking.openURL(smsLink(phone, message));
+  const shareText = message ? `${message} ${storeLink}`.trim() : storeLink;
+
+  switch (preference) {
+    case "sms":
+      return Linking.openURL(smsLink(phone, message));
+    case "call":
+      return Linking.openURL(callLink(phone));
+    case "email":
+      return Linking.openURL(
+        `mailto:?subject=${encodeURIComponent("Contact from VendorBoost")}&body=${encodeURIComponent(shareText)}`
+      );
+    case "telegram":
+      return Linking.openURL(
+        `https://t.me/share/url?url=${encodeURIComponent(storeLink)}&text=${encodeURIComponent(message)}`
+      );
+    case "messenger":
+      // Messenger has no universal share link without a Facebook app id,
+      // so this opens the Facebook share dialog instead.
+      return Linking.openURL(
+        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(storeLink)}`
+      );
+    case "twitter":
+      return Linking.openURL(
+        `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`
+      );
+    default:
+      return Linking.openURL(whatsappLink(phone, message, defaultDialCode));
   }
-  if (preference === "call") {
-    return Linking.openURL(callLink(phone));
-  }
-  if (preference === "email") {
-    return Linking.openURL(
-      `mailto:?subject=Contact%20from%20VendorBoost&body=${encodeURIComponent(message || "")}`
-    );
-  }
-  if (preference === "twitter") {
-    // Twitter/X intent to share the store link
-    return Linking.openURL(
-      `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-        `Check out my store on VendorBoost: ${storeLink}`
-      )}`
-    );
-  }
-  if (preference === "messenger" || preference === "telegram") {
-    // These need a username, not a phone number — copy the store link instead
-    if (storeLink) {
-      return Linking.openURL(`https://wa.me/?text=${encodeURIComponent(storeLink)}`);
-    }
-    return Linking.openURL(whatsappLink(phone, message, defaultDialCode));
-  }
-  return Linking.openURL(whatsappLink(phone, message, defaultDialCode));
 }
