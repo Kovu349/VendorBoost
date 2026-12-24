@@ -33,6 +33,7 @@ import {
   getCurrencyInfo,
   suggestCountry,
   toInternationalPhone,
+  fromInternationalPhone,
 } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -462,6 +463,11 @@ export default function BusinessSetupScreen() {
                       countryCode === country.code && styles.modalRowSelected,
                     ]}
                     onPress={() => {
+                      // Keep the local digits when switching country;
+                      // only the dial-code prefix changes.
+                      setPhoneLocal((current) =>
+                        fromInternationalPhone(current, countryCode)
+                      );
                       setCountryCode(country.code);
                       setCountryModalVisible(false);
                       setCountrySearch("");
@@ -499,7 +505,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     paddingHorizontal: 20,
-    paddingTop: 60,
+    paddingTop: 16,
     paddingBottom: 100,
     backgroundColor: colors.background,
   },

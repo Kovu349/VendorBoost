@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 24,
-    paddingTop: 60,
+    paddingTop: 16,
     backgroundColor: "#F8FAF8",
   },
 

@@ -14,7 +14,6 @@ export default function TabLayout() {
         tabBarStyle: {
           height: 70,
           paddingBottom: 10,
-          paddingTop: 5,
         },
 
         tabBarLabelStyle: {

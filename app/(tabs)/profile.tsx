@@ -62,7 +62,6 @@ export default function ProfileScreen() {
             )
           );
         } else {
-          console.log("Profile loaded, logo_url =", data?.logo_url);
           setProfile(data);
         }
 
@@ -263,7 +262,7 @@ const styles = StyleSheet.create({
 
   content: {
     paddingHorizontal: 20,
-    paddingTop: 60,
+    paddingTop: 16,
     paddingBottom: 40,
   },
 

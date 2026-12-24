@@ -1,5 +1,6 @@
 import { AuthProvider } from "@/lib/AuthProvider";
 import { Stack } from "expo-router";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useProtectedRoute } from "@/lib/useProtectedRoute";
 import useRecoveryLink from "@/lib/useRecoveryLink";
 
@@ -23,8 +24,12 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootNavigator />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }}>
+        <AuthProvider>
+          <RootNavigator />
+        </AuthProvider>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }

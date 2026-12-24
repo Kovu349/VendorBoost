@@ -537,6 +537,20 @@ export function toInternationalPhone(
   return `${dialCode}${digits}`;
 }
 
+// Removes a country's dial code from a stored phone number so the text input
+// shows only the local digits. Used when editing a business profile.
+export function fromInternationalPhone(
+  storedPhone: string,
+  countryCode?: string | null
+): string {
+  const phone = (storedPhone || "").trim();
+  const dialCode = getDialCode(countryCode);
+  if (dialCode && phone.startsWith(dialCode)) {
+    return phone.slice(dialCode.length).trim();
+  }
+  return phone;
+}
+
 // ---- Device country detection ----
 
 // Detects the device's country from the system locale.

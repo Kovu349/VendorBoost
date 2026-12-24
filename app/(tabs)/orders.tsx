@@ -350,9 +350,10 @@ export default function OrdersScreen() {
           </View>
         }
         renderItem={({ item }) => {
-          let tone: "warning" | "success" | "neutral" = "neutral";
+          let tone: "warning" | "success" | "danger" | "neutral" = "neutral";
           if (item.status === "Pending") tone = "warning";
           if (item.status === "Confirmed") tone = "success";
+          if (item.status === "Cancelled") tone = "danger";
 
           return (
             <View style={styles.card}>
@@ -442,7 +443,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
     paddingHorizontal: 20,
-    paddingTop: 60,
+    paddingTop: 16,
   },
 
   center: {

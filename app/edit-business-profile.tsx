@@ -14,6 +14,7 @@ import {
   getCountryName,
   getCurrencyInfo,
   toInternationalPhone,
+  fromInternationalPhone,
 } from "@/lib/countries";
 import { Feather } from "@expo/vector-icons";
 import { File } from "expo-file-system";
@@ -130,12 +131,7 @@ export default function EditBusinessProfileScreen() {
       setCountryCode(resolvedCountry);
 
       // Split stored phone into dial code prefix + local digits for the uniform input
-      const dialCode = getDialCode(resolvedCountry);
-      if (dialCode && storedPhone.startsWith(dialCode)) {
-        setPhoneLocal(storedPhone.slice(dialCode.length).trim());
-      } else {
-        setPhoneLocal(storedPhone);
-      }
+      setPhoneLocal(fromInternationalPhone(storedPhone, resolvedCountry));
 
       if (data.logo_url) {
         setLogo(data.logo_url);
@@ -592,11 +588,10 @@ export default function EditBusinessProfileScreen() {
                       setCountryCode(country.code);
                       setCountryModalVisible(false);
                       setCountrySearch("");
-                      // Re-parse phone local part for the new dial code
-                      const dc = getDialCode(country.code);
-                      if (dc && phoneLocal.startsWith(dc)) {
-                        setPhoneLocal(phoneLocal.slice(dc.length));
-                      }
+                      // Keep the local digits; only the dial-code prefix changes.
+                      setPhoneLocal((current) =>
+                        fromInternationalPhone(current, countryCode)
+                      );
                     }}
                   >
                     <Text style={styles.modalRowFlag}>{country.flag}</Text>
@@ -708,7 +703,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 24,
-    paddingTop: 60,
+    paddingTop: 16,
     backgroundColor: "#F8FAF8",
   },
 
