@@ -410,7 +410,7 @@ export default function BusinessSetupScreen() {
                         <Text style={styles.currencySubName}>{curr.name}</Text>
                       </View>
                       {currencyCode === curr.code && (
-                        <Feather name="check" size={18} color="forestgreen" />
+                        <Feather name="check" size={18} color={colors.primary} />
                       )}
                     </Pressable>
                   ))}
@@ -476,7 +476,7 @@ export default function BusinessSetupScreen() {
                     <Text style={styles.modalRowFlag}>{country.flag}</Text>
                     <Text style={styles.modalRowName}>{country.name}</Text>
                     {countryCode === country.code && (
-                      <Feather name="check" size={18} color="forestgreen" />
+                      <Feather name="check" size={18} color={colors.primary} />
                     )}
                   </Pressable>
                 ))}

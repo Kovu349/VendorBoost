@@ -31,7 +31,7 @@ export default function TabLayout() {
               name="home"
               size={24}
               color={
-                typeof color === "number" ? "forestgreen" : color ?? "forestgreen"
+                typeof color === "number" ? colors.primary : color ?? colors.primary
               }
             />
           ),
@@ -47,7 +47,7 @@ export default function TabLayout() {
               name="package"
               size={24}
               color={
-                typeof color === "number" ? "forestgreen" : color ?? "forestgreen"
+                typeof color === "number" ? colors.primary : color ?? colors.primary
               }
             />
           ),
@@ -63,7 +63,7 @@ export default function TabLayout() {
               name="shopping-cart"
               size={24}
               color={
-                typeof color === "number" ? "forestgreen" : color ?? "forestgreen"
+                typeof color === "number" ? colors.primary : color ?? colors.primary
               }
             />
           ),
@@ -79,7 +79,7 @@ export default function TabLayout() {
               name="user"
               size={24}
               color={
-                typeof color === "number" ? "forestgreen" : color ?? "forestgreen"
+                typeof color === "number" ? colors.primary : color ?? colors.primary
               }
             />
           ),

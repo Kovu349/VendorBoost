@@ -946,7 +946,7 @@ const styles = StyleSheet.create({
 
   qrCloseButton: {
     alignSelf: "center",
-    backgroundColor: "forestgreen",
+    backgroundColor: colors.primary,
     paddingVertical: 10,
     paddingHorizontal: 32,
     borderRadius: 10,

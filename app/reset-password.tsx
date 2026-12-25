@@ -1,3 +1,4 @@
+import { colors } from "@/lib/theme";
 import { supabase } from "@/lib/supabase";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { Feather } from "@expo/vector-icons";
@@ -178,7 +179,7 @@ const styles = StyleSheet.create({
   },
 
   button: {
-    backgroundColor: "forestgreen",
+    backgroundColor: colors.primary,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: "center",

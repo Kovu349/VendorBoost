@@ -1,3 +1,4 @@
+import { colors } from "@/lib/theme";
 import SettingsRow from "@/components/ui/SettingsRow";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { supabase } from "@/lib/supabase";
@@ -149,7 +150,7 @@ export default function ProfileScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="forestgreen" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -334,11 +335,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "forestgreen",
+    borderColor: colors.primary,
   },
 
   editProfileText: {
-    color: "forestgreen",
+    color: colors.primary,
     fontWeight: "600",
     fontSize: 14,
   },
@@ -398,7 +399,7 @@ const styles = StyleSheet.create({
   },
 
   supportCloseButton: {
-    backgroundColor: "forestgreen",
+    backgroundColor: colors.primary,
     borderRadius: 10,
     paddingVertical: 10,
     paddingHorizontal: 28,

@@ -1,3 +1,4 @@
+import { colors } from "@/lib/theme";
 import Chip from "@/components/ui/Chip";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import PhotoEditor from "@/components/ui/PhotoEditor";
@@ -343,7 +344,7 @@ export default function EditBusinessProfileScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="forestgreen" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -532,7 +533,7 @@ export default function EditBusinessProfileScreen() {
                         <Text style={styles.currencySubName}>{curr.name}</Text>
                       </View>
                       {currencyCode === curr.code && (
-                        <Feather name="check" size={18} color="forestgreen" />
+                        <Feather name="check" size={18} color={colors.primary} />
                       )}
                     </Pressable>
                   ))}
@@ -597,7 +598,7 @@ export default function EditBusinessProfileScreen() {
                     <Text style={styles.modalRowFlag}>{country.flag}</Text>
                     <Text style={styles.modalRowName}>{country.name}</Text>
                     {countryCode === country.code && (
-                      <Feather name="check" size={18} color="forestgreen" />
+                      <Feather name="check" size={18} color={colors.primary} />
                     )}
                   </Pressable>
                 ))}
@@ -651,7 +652,7 @@ export default function EditBusinessProfileScreen() {
                   >
                     <Text style={styles.modalRowName}>{item}</Text>
                     {category === item && (
-                      <Feather name="check" size={18} color="forestgreen" />
+                      <Feather name="check" size={18} color={colors.primary} />
                     )}
                   </Pressable>
                 ))}
@@ -663,7 +664,7 @@ export default function EditBusinessProfileScreen() {
         {/* Account email — read only for now (login email, lives in auth) */}
         <View style={styles.emailBox}>
           <View style={styles.emailIcon}>
-            <Feather name="mail" size={18} color="forestgreen" />
+            <Feather name="mail" size={18} color={colors.primary} />
           </View>
           <View style={styles.emailTextWrap}>
             <Text style={styles.emailLabel}>Account email</Text>
@@ -872,7 +873,7 @@ const styles = StyleSheet.create({
   currencySymbolBadge: {
     fontSize: 18,
     fontWeight: "700",
-    color: "forestgreen",
+    color: colors.primary,
     width: 30,
     textAlign: "center",
     marginRight: 12,
@@ -1007,7 +1008,7 @@ const styles = StyleSheet.create({
   },
 
   button: {
-    backgroundColor: "forestgreen",
+    backgroundColor: colors.primary,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: "center",

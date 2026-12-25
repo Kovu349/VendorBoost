@@ -1,3 +1,4 @@
+import { colors } from "../../lib/theme";
 import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -24,7 +25,7 @@ export default function SettingsRow({
         <Feather
           name={icon}
           size={18}
-          color={danger ? "#DC2626" : "forestgreen"}
+          color={danger ? "#DC2626" : colors.primary}
         />
       </View>
 

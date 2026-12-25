@@ -1,3 +1,4 @@
+import { colors } from "@/lib/theme";
 import { supabase } from "@/lib/supabase";
 import { getUserFriendlyErrorMessage } from "@/lib/errorMessages";
 import { Feather } from "@expo/vector-icons";
@@ -208,7 +209,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "forestgreen",
+    backgroundColor: colors.primary,
     paddingVertical: 16,
     borderRadius: 12,
     marginTop: 8,
